@@ -1,16 +1,15 @@
 name: Nightly IPA
 
 on:
-  workflow_run:
-    workflows:
-      - Nightly Release
-    types:
-      - completed
+  push:
     branches:
       - main
+  schedule:
+    - cron: '0 18 * * *' # 03:00 JST daily
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -21,56 +20,30 @@ jobs:
   nightly-ipa:
     name: Build & Attach Nightly IPA
     runs-on: macos-15
-    if: >-
-      github.repository == 'neutron42-jp/github-mobile-maxxing' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    timeout-minutes: 35
+    if: github.repository == 'neutron42-jp/github-mobile-maxxing'
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Resolve & verify nightly release target
-        id: target
+      - name: Check if nightly IPA is already up to date (schedule only)
+        id: check_up_to_date
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-
-          if ! gh release view nightly >/dev/null 2>&1; then
-            echo "Nightly release does not exist; skipping IPA attachment."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          NIGHTLY_SHA="$(git ls-remote --tags origin refs/tags/nightly 'refs/tags/nightly^{}' | tail -n 1 | awk '{print $1}')"
-          if [ -z "$NIGHTLY_SHA" ]; then
-            echo "Could not resolve refs/tags/nightly; skipping IPA attachment."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
           HEAD_SHA="$(git rev-parse HEAD)"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "$HEAD_SHA" != "$NIGHTLY_SHA" ]; then
-              echo "Checking out current nightly tag commit ($NIGHTLY_SHA) to match published nightly release."
-              git fetch origin "$NIGHTLY_SHA" --depth=1 || true
-              git checkout --detach "$NIGHTLY_SHA"
-              HEAD_SHA="$NIGHTLY_SHA"
-            fi
-          else
-            if [ "$HEAD_SHA" != "$NIGHTLY_SHA" ]; then
-              echo "Nightly tag already moved to $NIGHTLY_SHA (this run is for $HEAD_SHA); skipping stale IPA build."
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if gh release view nightly --json assets --jq '.assets[].name' | grep -qx 'github-mobile-maxxing-nightly.ipa'; then
-              echo "Nightly release already includes github-mobile-maxxing-nightly.ipa for $NIGHTLY_SHA; skipping."
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          NIGHTLY_SHA="$(git ls-remote --tags origin refs/tags/nightly 'refs/tags/nightly^{}' | tail -n 1 | awk '{print $1}')"
+          if [ "${{ github.event_name }}" = "schedule" ] \
+            && [ -n "$NIGHTLY_SHA" ] \
+            && [ "$NIGHTLY_SHA" = "$HEAD_SHA" ] \
+            && gh release view nightly --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'github-mobile-maxxing-nightly.ipa'; then
+            echo "Nightly IPA already matches main ($HEAD_SHA); skipping scheduled rebuild."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           COMMIT_COUNT="$(git rev-list --count HEAD)"
@@ -87,18 +60,18 @@ jobs:
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
-        if: steps.target.outputs.skip != 'true'
+        if: steps.check_up_to_date.outputs.skip != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Gradle
-        if: steps.target.outputs.skip != 'true'
+        if: steps.check_up_to_date.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Cache Kotlin/Native toolchain
-        if: steps.target.outputs.skip != 'true'
+        if: steps.check_up_to_date.outputs.skip != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.konan
@@ -107,32 +80,36 @@ jobs:
             ${{ runner.os }}-konan-
 
       - name: Ensure Android SDK licenses accepted
-        if: steps.target.outputs.skip != 'true'
+        if: steps.check_up_to_date.outputs.skip != 'true'
         run: |
           if [ -d "${ANDROID_HOME:-}/cmdline-tools" ]; then
             yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
       - name: Build unsigned iOS IPA
-        if: steps.target.outputs.skip != 'true'
+        if: steps.check_up_to_date.outputs.skip != 'true'
         run: bash scripts/package-ios-ipa.sh github-mobile-maxxing-nightly.ipa
 
-      - name: Attach IPA to Nightly Release & Update Checksums
-        if: steps.target.outputs.skip != 'true'
+      - name: Attach IPA to Latest Nightly Release & Update Checksums
+        if: steps.check_up_to_date.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
-          CURRENT_NIGHTLY_SHA="$(git ls-remote --tags origin refs/tags/nightly 'refs/tags/nightly^{}' | tail -n 1 | awk '{print $1}')"
-          if [ "$CURRENT_NIGHTLY_SHA" != "$BUILT_SHA" ]; then
-            echo "Nightly tag moved from $BUILT_SHA to $CURRENT_NIGHTLY_SHA during build; skipping upload to avoid attaching stale IPA."
-            exit 0
-          fi
+          # If Nightly Release for this commit is still running, wait briefly so it does not delete the uploaded IPA.
+          for _ in $(seq 1 40); do
+            ACTIVE_NIGHTLY="$(gh run list --workflow "Nightly Release" --commit "$BUILT_SHA" --limit 5 --json status --jq '[.[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 0)"
+            if [ "${ACTIVE_NIGHTLY:-0}" -eq 0 ] && gh release view nightly >/dev/null 2>&1; then
+              break
+            fi
+            echo "Waiting for in-progress Nightly Release ($BUILT_SHA) to finish publishing before attaching IPA..."
+            sleep 15
+          done
 
           if ! gh release view nightly >/dev/null 2>&1; then
-            echo "Nightly release is no longer present; skipping upload."
-            exit 0
+            echo "Nightly release does not exist; cannot attach IPA." >&2
+            exit 1
           fi
 
           gh release upload nightly github-mobile-maxxing-nightly.ipa --clobber

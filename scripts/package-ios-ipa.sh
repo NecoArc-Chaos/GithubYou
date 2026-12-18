@@ -29,8 +29,21 @@ fi
 rm -rf "$WORK_DIR"
 mkdir -p "$OUT_DIR" "$STAGE_DIR/Payload"
 
+echo "Pre-building ComposeApp iOS arm64 Release framework with dedicated Kotlin/Native heap..."
+"$ROOT_DIR/gradlew" -p "$ROOT_DIR" \
+  :composeApp:linkReleaseFrameworkIosArm64 \
+  --no-daemon \
+  --console=plain \
+  -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" \
+  -Pkotlin.native.disableCompilerDaemon=true \
+  -Pkotlin.native.jvmArgs="-Xmx6g"
+
 echo "Building unsigned iOS Release app (MARKETING_VERSION=$MARKETING_VERSION, CURRENT_PROJECT_VERSION=$BUILD_NUMBER)..."
 
+# Disable the Gradle daemon inside Xcode's Run Script phase so SWBBuildService never hangs
+# waiting on inherited stdout/stderr descriptors from a background Gradle daemon, and keep
+# Kotlin/Native properties consistent with the pre-build step.
+GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.daemon=false -Dorg.gradle.project.kotlin.native.disableCompilerDaemon=true -Dorg.gradle.project.kotlin.native.jvmArgs=-Xmx6g" \
 xcodebuild \
   -project "$ROOT_DIR/iosApp/iosApp.xcodeproj" \
   -scheme iosApp \
