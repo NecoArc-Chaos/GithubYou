@@ -27,8 +27,8 @@ A fast, custom **GitHub client** built with **Kotlin Multiplatform (KMP)** and *
   - UI in English, Japanese, Simplified Chinese (`zh-Hans`), and Traditional Chinese (`zh-Hant`), switchable instantly in Settings; translations live in `core/ui/i18n/strings.csv` (see [`core/ui/i18n/README.md`](core/ui/i18n/README.md)).
 
 ## Downloads
-- **Stable Releases**: Signed Android APK (`github-mobile-maxxing-release.apk`) and Linux `x86_64` AppImage (`github-mobile-maxxing-x86_64.AppImage`) on the [Releases](https://github.com/neutron42-jp/github-mobile-maxxing/releases) page.
-- **Nightly Builds**: Automated `nightly` prereleases built from `main` (Obtainium-compatible).
+- **Stable Releases**: Signed Android APK (`github-mobile-maxxing-release.apk`), Linux `x86_64` AppImage (`github-mobile-maxxing-x86_64.AppImage`), and unsigned iOS IPA (`github-mobile-maxxing-release.ipa`, for sideloading via AltStore / SideStore / Sideloadly / TrollStore) on the [Releases](https://github.com/neutron42-jp/github-mobile-maxxing/releases) page.
+- **Nightly Builds**: Automated `nightly` prereleases built from `main` (Obtainium-compatible; unsigned iOS IPA is attached asynchronously by the `Nightly IPA` workflow).
 
 ## Setup & Build
 

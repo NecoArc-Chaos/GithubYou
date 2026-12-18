@@ -1,0 +1,173 @@
+name: Nightly IPA
+
+on:
+  workflow_run:
+    workflows:
+      - Nightly Release
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-ipa
+  cancel-in-progress: true
+
+jobs:
+  nightly-ipa:
+    name: Build & Attach Nightly IPA
+    runs-on: macos-15
+    if: >-
+      github.repository == 'neutron42-jp/github-mobile-maxxing' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Resolve & verify nightly release target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if ! gh release view nightly >/dev/null 2>&1; then
+            echo "Nightly release does not exist; skipping IPA attachment."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          NIGHTLY_SHA="$(git ls-remote --tags origin refs/tags/nightly 'refs/tags/nightly^{}' | tail -n 1 | awk '{print $1}')"
+          if [ -z "$NIGHTLY_SHA" ]; then
+            echo "Could not resolve refs/tags/nightly; skipping IPA attachment."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ "$HEAD_SHA" != "$NIGHTLY_SHA" ]; then
+              echo "Checking out current nightly tag commit ($NIGHTLY_SHA) to match published nightly release."
+              git fetch origin "$NIGHTLY_SHA" --depth=1 || true
+              git checkout --detach "$NIGHTLY_SHA"
+              HEAD_SHA="$NIGHTLY_SHA"
+            fi
+          else
+            if [ "$HEAD_SHA" != "$NIGHTLY_SHA" ]; then
+              echo "Nightly tag already moved to $NIGHTLY_SHA (this run is for $HEAD_SHA); skipping stale IPA build."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if gh release view nightly --json assets --jq '.assets[].name' | grep -qx 'github-mobile-maxxing-nightly.ipa'; then
+              echo "Nightly release already includes github-mobile-maxxing-nightly.ipa for $NIGHTLY_SHA; skipping."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          COMMIT_COUNT="$(git rev-list --count HEAD)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          LATEST_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          MAJOR_MINOR="$(printf '%s' "$LATEST_TAG" | sed -En 's/^v([0-9]+\.[0-9]+)\.[0-9]+$/\1/p')"
+          MAJOR_MINOR="${MAJOR_MINOR:-1.0}"
+          VERSION_NAME="${MAJOR_MINOR}.${COMMIT_COUNT}-nightly.${SHORT_SHA}"
+
+          echo "ANDROID_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "IOS_MARKETING_VERSION=${MAJOR_MINOR}.${COMMIT_COUNT}" >> "$GITHUB_ENV"
+          echo "IOS_BUILD_NUMBER=$((COMMIT_COUNT + 100))" >> "$GITHUB_ENV"
+          echo "BUILT_SHA=${HEAD_SHA}" >> "$GITHUB_ENV"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        if: steps.target.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        if: steps.target.outputs.skip != 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Kotlin/Native toolchain
+        if: steps.target.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: ${{ runner.os }}-konan-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-konan-
+
+      - name: Ensure Android SDK licenses accepted
+        if: steps.target.outputs.skip != 'true'
+        run: |
+          if [ -d "${ANDROID_HOME:-}/cmdline-tools" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Build unsigned iOS IPA
+        if: steps.target.outputs.skip != 'true'
+        run: bash scripts/package-ios-ipa.sh github-mobile-maxxing-nightly.ipa
+
+      - name: Attach IPA to Nightly Release & Update Checksums
+        if: steps.target.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          CURRENT_NIGHTLY_SHA="$(git ls-remote --tags origin refs/tags/nightly 'refs/tags/nightly^{}' | tail -n 1 | awk '{print $1}')"
+          if [ "$CURRENT_NIGHTLY_SHA" != "$BUILT_SHA" ]; then
+            echo "Nightly tag moved from $BUILT_SHA to $CURRENT_NIGHTLY_SHA during build; skipping upload to avoid attaching stale IPA."
+            exit 0
+          fi
+
+          if ! gh release view nightly >/dev/null 2>&1; then
+            echo "Nightly release is no longer present; skipping upload."
+            exit 0
+          fi
+
+          gh release upload nightly github-mobile-maxxing-nightly.ipa --clobber
+
+          IPA_SHA="$(shasum -a 256 github-mobile-maxxing-nightly.ipa | awk '{print $1}')"
+          export IPA_SHA
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+
+          ipa_name = "github-mobile-maxxing-nightly.ipa"
+          ipa_sha = os.environ["IPA_SHA"]
+          new_line = f"{ipa_sha}  {ipa_name}"
+
+          body = subprocess.check_output(
+              ["gh", "release", "view", "nightly", "--json", "body", "--jq", ".body"],
+              text=True,
+          ).replace("\r\n", "\n")
+
+          pattern = re.compile(r"(### SHA-256 Checksums\n```\n)(.*?)(\n```)", re.DOTALL)
+          match = pattern.search(body)
+          if match:
+              lines = [
+                  line for line in match.group(2).splitlines()
+                  if not line.endswith(f"  {ipa_name}")
+              ]
+              lines.append(new_line)
+              replacement = match.group(1) + "\n".join(lines) + match.group(3)
+              updated = body[:match.start()] + replacement + body[match.end():]
+          else:
+              updated = body.rstrip() + f"\n\n### SHA-256 Checksums\n```\n{new_line}\n```\n"
+
+          with open("nightly-notes-updated.md", "w", encoding="utf-8") as f:
+              f.write(updated)
+          PY
+
+          gh release edit nightly --notes-file nightly-notes-updated.md
