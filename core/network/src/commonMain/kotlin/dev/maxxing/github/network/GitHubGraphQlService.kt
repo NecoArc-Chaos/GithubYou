@@ -1739,7 +1739,11 @@ class GitHubGraphQlService(
             put("name", name)
             if (hasCategory) put("categoryId", categoryId!!)
         }
-        val data = execute(query, vars)
+        val data = executeJsonInternal(
+            query = query,
+            variables = buildJsonObject { vars.forEach { (k, v) -> put(k, v) } },
+            failOnAnyError = true
+        )
         val repoObj = data.obj("repository")
             ?: throw GitHubApiException(404, "Repository $owner/$name not found", isSyntheticStatus = true)
         val categories = parseDiscussionCategories(repoObj.obj("discussionCategories")?.arr("nodes"))
@@ -1765,8 +1769,9 @@ class GitHubGraphQlService(
                   nodes { id name emoji description isAnswerable }
                 }
                 discussion(number: $number) {
-                  $DISCUSSION_SUMMARY_FIELDS
+                  $DISCUSSION_BASE_FIELDS
                   comments(first: 50) {
+                    totalCount
                     nodes {
                       id
                       body
@@ -1790,7 +1795,14 @@ class GitHubGraphQlService(
               }
             }
         """.trimIndent()
-        val data = execute(query, mapOf("owner" to owner, "name" to name))
+        val data = executeJsonInternal(
+            query = query,
+            variables = buildJsonObject {
+                put("owner", owner)
+                put("name", name)
+            },
+            failOnAnyError = true
+        )
         val repoObj = data.obj("repository")
             ?: throw GitHubApiException(404, "Repository $owner/$name not found", isSyntheticStatus = true)
         val discussionObj = repoObj.obj("discussion")
@@ -2037,7 +2049,7 @@ class GitHubGraphQlService(
             pullRequests(states: OPEN) { totalCount }
         """
 
-        private const val DISCUSSION_SUMMARY_FIELDS = """
+        private const val DISCUSSION_BASE_FIELDS = """
             id
             number
             title
@@ -2051,6 +2063,10 @@ class GitHubGraphQlService(
             url
             author { login avatarUrl }
             category { id name emoji description isAnswerable }
+        """
+
+        private const val DISCUSSION_SUMMARY_FIELDS = """
+            $DISCUSSION_BASE_FIELDS
             comments { totalCount }
         """
     }

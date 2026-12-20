@@ -1,10 +1,14 @@
 package dev.maxxing.github.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -40,6 +44,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -47,6 +52,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +65,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -728,11 +737,6 @@ internal fun PullReviewModeScreen(
                                     )
                                 }
                             }
-                            if (syncBusy || actionBusy) {
-                                MaxxingWavyProgress()
-                            } else if (totalCount > 0) {
-                                MaxxingWavyProgress(progress = animatedProgress)
-                            }
                         }
                     }
 
@@ -843,6 +847,7 @@ internal fun PullReviewModeScreen(
                     val hasNext = pagerState.currentPage < entries.lastIndex
 
                     ReviewModeFloatingToolbar(
+                        visible = composerState.draft == null && !showFilesSheet && !showSubmitSheet,
                         hasPrev = hasPrev,
                         hasNext = hasNext,
                         isCurrentViewed = isCurrentViewed,
@@ -1445,6 +1450,7 @@ internal fun PullReviewModeScreen(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ReviewModeFloatingToolbar(
+    visible: Boolean = true,
     hasPrev: Boolean,
     hasNext: Boolean,
     isCurrentViewed: Boolean,
@@ -1460,95 +1466,141 @@ internal fun ReviewModeFloatingToolbar(
     modifier: Modifier = Modifier
 ) {
     val strings = appStrings()
-    val buttonColors = MaxxingFloatingToolbarDefaults.vibrantButtonColors()
-    val pillPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+    val smoothSpring = spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.88f, stiffness = 480f)
+    val viewedLeadShape = if (canComment) {
+        RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+    } else {
+        CircleShape
+    }
+    val commentTrailShape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp)
 
-    MaxxingFloatingToolbar(
-        expanded = true,
-        vibrant = true,
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = modifier
-    ) {
-        FilledTonalIconButton(
-            onClick = onPrev,
-            enabled = hasPrev && !actionBusy
+    MaxxingDockAppearTransition(visible = visible, modifier = modifier) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            tonalElevation = 3.dp,
+            shadowElevation = 3.dp
         ) {
-            Icon(Lucide.ArrowLeft, contentDescription = strings.reviewModePrevFileDesc)
-        }
-
-        Spacer(Modifier.width(4.dp))
-
-        if (isCurrentViewed) {
-            FilledTonalButton(
-                onClick = onToggleViewedAndNext,
-                enabled = !actionBusy,
-                contentPadding = pillPadding
-            ) {
-                Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(strings.reviewModeViewedBadge, maxLines = 1, softWrap = false)
-            }
-        } else {
-            Button(
-                onClick = onToggleViewedAndNext,
-                enabled = !actionBusy,
-                colors = buttonColors,
-                contentPadding = pillPadding
-            ) {
-                Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(strings.reviewModeMarkViewedAndNext, maxLines = 1, softWrap = false)
-            }
-        }
-
-        Spacer(Modifier.width(4.dp))
-
-        FilledTonalIconButton(
-            onClick = onNext,
-            enabled = hasNext && !actionBusy
-        ) {
-            Icon(Lucide.ArrowRight, contentDescription = strings.reviewModeNextFileDesc)
-        }
-
-        if (canComment) {
-            FilledTonalIconButton(
-                onClick = onFileComment,
-                enabled = !actionBusy
-            ) {
-                Icon(Lucide.MessageSquarePlus, contentDescription = strings.commentOnFile)
-            }
-        }
-
-        Spacer(Modifier.width(4.dp))
-
-        if (allFilesViewed || pendingCount > 0) {
-            Button(
-                onClick = onOpenSubmitReview,
-                enabled = !actionBusy,
-                colors = buttonColors,
-                contentPadding = pillPadding
-            ) {
-                BadgedBox(
-                    badge = {
-                        if (pendingCount > 0) {
-                            Badge { Text(pendingCount.toString()) }
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                Row(
+                    modifier = Modifier
+                        .animateContentSize(animationSpec = smoothSpring)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedVisibility(
+                        visible = hasPrev,
+                        enter = expandHorizontally(animationSpec = smoothSpring) + fadeIn(spring(stiffness = 500f)),
+                        exit = shrinkHorizontally(animationSpec = smoothSpring) + fadeOut(spring(stiffness = 500f))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                onClick = onPrev,
+                                enabled = hasPrev && !actionBusy,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Lucide.ArrowLeft,
+                                        contentDescription = strings.reviewModePrevFileDesc,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
                         }
                     }
-                ) {
-                    Icon(Lucide.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+
+                    // Connected Pill pair: [Viewed] + [Comment] with tight 2.dp gap
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Surface(
+                            onClick = onToggleViewedAndNext,
+                            enabled = !actionBusy,
+                            shape = viewedLeadShape,
+                            color = if (isCurrentViewed) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            contentColor = if (isCurrentViewed) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            },
+                            modifier = Modifier.height(40.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = if (isCurrentViewed) strings.reviewModeViewedBadge else strings.reviewModeMarkViewedAndNext,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        if (canComment) {
+                            Surface(
+                                onClick = onFileComment,
+                                enabled = !actionBusy,
+                                shape = commentTrailShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.height(40.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Lucide.MessageSquarePlus,
+                                        contentDescription = strings.commentOnFile,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = hasNext,
+                        enter = expandHorizontally(animationSpec = smoothSpring) + fadeIn(spring(stiffness = 500f)),
+                        exit = shrinkHorizontally(animationSpec = smoothSpring) + fadeOut(spring(stiffness = 500f))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                onClick = onNext,
+                                enabled = hasNext && !actionBusy,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Lucide.ArrowRight,
+                                        contentDescription = strings.reviewModeNextFileDesc,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.width(6.dp))
-                Text(strings.reviewModeSubmitReviewButton, maxLines = 1, softWrap = false)
-            }
-        } else {
-            FilledTonalButton(
-                onClick = onOpenSubmitReview,
-                enabled = !actionBusy,
-                contentPadding = pillPadding
-            ) {
-                Icon(Lucide.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(strings.reviewModeSubmitReviewButton, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -1813,16 +1865,6 @@ private fun PullReviewFilePage(
                                 color = MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Bold
                             )
-                            if (onCommentFile != null) {
-                                IconButton(onClick = onCommentFile, modifier = Modifier.size(30.dp)) {
-                                    Icon(
-                                        Lucide.MessageSquarePlus,
-                                        contentDescription = strings.commentOnFile,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
                         }
                         Text(
                             text = file.filename,
@@ -2451,19 +2493,21 @@ private fun ReviewCommentComposerOverlay(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxSize().imePadding()
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 0.dp
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            IconButton(enabled = !isSubmitting, onClick = onDismiss) {
-                                Icon(Lucide.X, contentDescription = strings.closeEditor)
-                            }
-                            Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = when {
                                         isEditingPending -> strings.reviewModeEditCommentTitle
@@ -2471,6 +2515,7 @@ private fun ReviewCommentComposerOverlay(
                                         else -> strings.fileCommentTitle(filePath.substringAfterLast('/'))
                                     },
                                     style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -2482,120 +2527,79 @@ private fun ReviewCommentComposerOverlay(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            TextButton(
-                                enabled = !isSubmitting,
-                                onClick = { isPreviewMode = !isPreviewMode }
-                            ) {
-                                Icon(
-                                    if (isPreviewMode) Lucide.Pencil else Lucide.Eye,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                            if (isAttachingMedia) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                MaxxingHeaderIconButton(
+                                    icon = Lucide.Paperclip,
+                                    contentDescription = strings.editorAttachMedia,
+                                    enabled = !isSubmitting && !isPreviewMode,
+                                    onClick = onAttachMedia
                                 )
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isPreviewMode) strings.writeMode else strings.previewMode, maxLines = 1, softWrap = false)
                             }
-                            IconButton(
-                                enabled = !isSubmitting && !isAttachingMedia && !isPreviewMode,
-                                onClick = onAttachMedia
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (errorMessage != null) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                if (isAttachingMedia) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(
-                                        Lucide.Paperclip,
-                                        contentDescription = strings.editorAttachMedia,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Button(
-                                enabled = canSave && !isSubmitting && !isAttachingMedia,
-                                onClick = onSave,
-                                modifier = Modifier.padding(end = 4.dp)
-                            ) {
-                                if (isSubmitting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Text(saveLabel, maxLines = 1, softWrap = false)
-                                }
+                                Text(
+                                    text = errorMessage,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
                             }
                         }
-                    }
-                }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (errorMessage != null) {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        if (supportsSuggestion) {
+                            MaxxingDockConnectedPillGroup(
+                                items = ComposerMode.entries,
+                                selectedPredicate = { mode == it },
+                                labelProvider = { m ->
+                                    when (m) {
+                                        ComposerMode.COMMENT -> strings.reviewModeCommentMode
+                                        ComposerMode.SUGGESTION -> strings.reviewModeSuggestionMode
+                                    }
+                                },
+                                iconProvider = { m ->
+                                    when (m) {
+                                        ComposerMode.COMMENT -> Lucide.MessageSquare
+                                        ComposerMode.SUGGESTION -> Lucide.Sparkles
+                                    }
+                                },
+                                onSelect = { if (!isSubmitting) onModeChange(it) },
+                                fillEqualWidth = true,
+                                unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
                         }
-                    }
 
-                    if (supportsSuggestion) {
-                        MaxxingConnectedButtonGroup(
-                            options = ComposerMode.entries,
-                            selected = mode,
-                            onSelect = onModeChange,
-                            enabled = !isSubmitting,
-                            labelProvider = { m ->
-                                when (m) {
-                                    ComposerMode.COMMENT -> strings.reviewModeCommentMode
-                                    ComposerMode.SUGGESTION -> strings.reviewModeSuggestionMode
-                                }
-                            },
-                            iconProvider = { m ->
-                                when (m) {
-                                    ComposerMode.COMMENT -> Lucide.MessageSquare
-                                    ComposerMode.SUGGESTION -> Lucide.Sparkles
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    if (!isEditingPending) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilterChip(
-                                selected = saveAsPending,
-                                enabled = !isSubmitting,
-                                onClick = { onSaveAsPendingChange(true) },
-                                label = { Text(strings.reviewModeAddPendingAction) },
-                                leadingIcon = if (saveAsPending) {
-                                    { Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(15.dp)) }
-                                } else null
-                            )
-                            FilterChip(
-                                selected = !saveAsPending,
-                                enabled = !isSubmitting,
-                                onClick = { onSaveAsPendingChange(false) },
-                                label = { Text(strings.reviewModePostSingleAction) },
-                                leadingIcon = if (!saveAsPending) {
-                                    { Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(15.dp)) }
-                                } else null
+                        if (!isEditingPending) {
+                            MaxxingDockConnectedPillGroup(
+                                items = listOf(true, false),
+                                selectedPredicate = { saveAsPending == it },
+                                labelProvider = { pending ->
+                                    if (pending) strings.reviewModeAddPendingAction else strings.reviewModePostSingleAction
+                                },
+                                iconProvider = { pending ->
+                                    if (saveAsPending == pending) Lucide.Check else null
+                                },
+                                onSelect = { if (!isSubmitting) onSaveAsPendingChange(it) },
+                                fillEqualWidth = true,
+                                unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
                         }
-                    }
 
                     if (isPreviewMode) {
                         val previewMarkdown = if (mode == ComposerMode.SUGGESTION && supportsSuggestion) {
@@ -2668,6 +2672,7 @@ private fun ReviewCommentComposerOverlay(
                             onValueChange = onSuggestedCodeChange,
                             enabled = !isSubmitting,
                             label = { Text(strings.reviewModeSuggestedCodeLabel) },
+                            shape = RoundedCornerShape(18.dp),
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             minLines = 3,
                             maxLines = 12,
@@ -2679,6 +2684,7 @@ private fun ReviewCommentComposerOverlay(
                             onValueChange = onSuggestionNoteChange,
                             enabled = !isSubmitting,
                             label = { Text(strings.reviewModeSuggestionNoteLabel) },
+                            shape = RoundedCornerShape(18.dp),
                             minLines = 2,
                             maxLines = 6,
                             modifier = Modifier.fillMaxWidth()
@@ -2689,11 +2695,56 @@ private fun ReviewCommentComposerOverlay(
                             onValueChange = onCommentBodyChange,
                             enabled = !isSubmitting,
                             label = { Text(strings.diffCommentBodyLabel) },
+                            shape = RoundedCornerShape(18.dp),
                             minLines = 6,
                             maxLines = 16,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                }
+                }
+
+                // MD3E Floating Bottom Dock: [←] [Preview/Write] + detached circle [Send]
+                val submitEnabled = canSave && !isSubmitting && !isAttachingMedia
+                MaxxingDockAppearTransition(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    MaxxingDockThreeSlotBar(
+                        onBack = onDismiss,
+                        backEnabled = !isSubmitting,
+                        centerContent = {
+                            MaxxingDockPillButton(
+                                label = if (isPreviewMode) strings.writeMode else strings.previewMode,
+                                leadingIcon = if (isPreviewMode) Lucide.Pencil else Lucide.Eye,
+                                enabled = !isSubmitting,
+                                containerColor = if (isPreviewMode) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                contentColor = if (isPreviewMode) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                                onClick = { isPreviewMode = !isPreviewMode }
+                            )
+                        },
+                        rightContent = {
+                            MaxxingDockCircleButton(
+                                icon = Lucide.Send,
+                                contentDescription = saveLabel,
+                                enabled = submitEnabled,
+                                onClick = onSave,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    )
                 }
             }
         }

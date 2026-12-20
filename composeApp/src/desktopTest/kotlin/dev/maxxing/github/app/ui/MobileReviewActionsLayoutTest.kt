@@ -627,7 +627,7 @@ class MobileReviewActionsLayoutTest {
     }
 
     @Test
-    fun fullScreenEditorShowsIconOnlyPreviewAt360dp() {
+    fun fullScreenEditorShowsPreviewInFloatingDockAt360dp() {
         val rendered = renderScene(width = 360, height = 640) {
             MaxxingFullScreenEditorScaffold(
                 title = "Edit Pull Request",
@@ -644,30 +644,32 @@ class MobileReviewActionsLayoutTest {
             )
         }
         assertTrue(rendered.texts.any { it == "Edit Pull Request" })
-        assertFalse(rendered.texts.any { it == "Preview" })
-        assertTrue(rendered.descriptions.any { it == "Preview" })
+        assertTrue(rendered.texts.any { it == "Preview" })
+        assertTrue(rendered.descriptions.any { it == "Save" })
         val titleBounds = rendered.textBounds["Edit Pull Request"]
         assertTrue(titleBounds != null, "Expected title text bounds")
         assertTrue(
             titleBounds.right <= 360f,
             "Edit Pull Request title overflowed the 360dp viewport: $titleBounds"
         )
-        val subtitleBounds = rendered.textBounds["realidkroo/Mochy-Music #255"]
-        assertTrue(subtitleBounds != null, "Expected subtitle text bounds")
+        val subtitleEntry = rendered.textBounds.entries.firstOrNull {
+            it.key.startsWith("realidkroo/Mochy-Music #255")
+        }
+        assertTrue(subtitleEntry != null, "Expected subtitle text bounds in ${rendered.texts}")
         assertTrue(
-            subtitleBounds.right <= 360f,
-            "Editor subtitle overflowed the 360dp viewport: $subtitleBounds"
+            subtitleEntry.value.right <= 360f,
+            "Editor subtitle overflowed the 360dp viewport: ${subtitleEntry.value}"
         )
-        val previewBounds = rendered.descriptionBounds["Preview"]
-        assertTrue(previewBounds != null, "Expected Preview icon bounds")
+        val previewBounds = rendered.textBounds["Preview"]
+        assertTrue(previewBounds != null, "Expected Preview dock bounds")
         assertTrue(
             previewBounds.top >= titleBounds.bottom,
-            "Compact header should place Preview below the title row: title=$titleBounds preview=$previewBounds"
+            "MD3E floating dock should place Preview below the title row: title=$titleBounds preview=$previewBounds"
         )
     }
 
     @Test
-    fun fullScreenEditorKeepsSingleRowHeaderWithoutMarkdownPreviewAtNarrowWidths() {
+    fun fullScreenEditorKeepsCleanHeaderWithoutMarkdownPreviewAtNarrowWidths() {
         listOf(360, 411).forEach { width ->
             val rendered = renderScene(width = width, height = 640) {
                 MaxxingFullScreenEditorScaffold(
@@ -686,6 +688,7 @@ class MobileReviewActionsLayoutTest {
             }
             assertTrue(rendered.texts.any { it == "Edit Pull Request" })
             assertTrue(rendered.texts.any { it == "Save" })
+            assertTrue(rendered.descriptions.any { it == "Save" })
             assertFalse(rendered.texts.any { it == "Preview" })
             assertFalse(rendered.descriptions.any { it == "Preview" })
             val titleBounds = rendered.textBounds["Edit Pull Request"]
@@ -697,8 +700,8 @@ class MobileReviewActionsLayoutTest {
             val saveBounds = rendered.textBounds["Save"]
             assertTrue(saveBounds != null, "Expected Save text bounds at ${width}dp")
             assertTrue(
-                saveBounds.top < titleBounds.bottom,
-                "Without Markdown preview the header must stay single-row at ${width}dp: title=$titleBounds save=$saveBounds"
+                saveBounds.top >= titleBounds.bottom,
+                "MD3E floating dock should keep Save below the header at ${width}dp: title=$titleBounds save=$saveBounds"
             )
         }
     }
@@ -769,7 +772,7 @@ class MobileReviewActionsLayoutTest {
     }
 
     @Test
-    fun fullScreenEditorUsesCompactHeaderAndKeepsSubtitleAt411dp() {
+    fun fullScreenEditorKeepsHeaderAndSubtitleReadableAt411dp() {
         val subtitle = "realidkroo/Mochy-Music #255"
         val rendered = renderScene(width = 411, height = 640) {
             MaxxingFullScreenEditorScaffold(
@@ -789,14 +792,14 @@ class MobileReviewActionsLayoutTest {
         val titleBounds = rendered.textBounds["Edit Pull Request"]
         assertTrue(titleBounds != null, "Expected title text bounds")
         assertTrue(titleBounds.right <= 411f, "Title overflowed 411dp viewport: $titleBounds")
-        val subtitleBounds = rendered.textBounds[subtitle]
-        assertTrue(subtitleBounds != null, "Expected subtitle text bounds")
-        assertTrue(subtitleBounds.right <= 411f, "Subtitle overflowed 411dp viewport: $subtitleBounds")
-        val previewBounds = rendered.descriptionBounds["Preview"]
-        assertTrue(previewBounds != null, "Expected Preview icon bounds")
+        val subtitleEntry = rendered.textBounds.entries.firstOrNull { it.key.startsWith(subtitle) }
+        assertTrue(subtitleEntry != null, "Expected subtitle text bounds in ${rendered.texts}")
+        assertTrue(subtitleEntry.value.right <= 411f, "Subtitle overflowed 411dp viewport: ${subtitleEntry.value}")
+        val previewBounds = rendered.textBounds["Preview"]
+        assertTrue(previewBounds != null, "Expected Preview dock bounds")
         assertTrue(
             previewBounds.top >= titleBounds.bottom,
-            "Compact header should place Preview below the title row at 411dp: title=$titleBounds preview=$previewBounds"
+            "MD3E floating dock should place Preview below the title row at 411dp: title=$titleBounds preview=$previewBounds"
         )
     }
 }

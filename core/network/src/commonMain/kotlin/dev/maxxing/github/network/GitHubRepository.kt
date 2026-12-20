@@ -635,6 +635,7 @@ class GitHubRepository(
     private val workflowsCache = LruMemoryCache<RepoKey, List<WorkflowSummary>>(ttl = 180.seconds, maxEntries = 32)
     private val workflowRunsCache = LruMemoryCache<WorkflowRunsKey, List<WorkflowRunSummary>>(ttl = 30.seconds, maxEntries = 48)
     private val workflowJobsCache = LruMemoryCache<WorkflowRunIdKey, List<WorkflowJobSummary>>(ttl = 30.seconds, maxEntries = 48)
+    private val jobLogsCache = LruMemoryCache<WorkflowRunIdKey, String>(ttl = 600.seconds, maxEntries = 24)
     private val checkRunsCache = LruMemoryCache<RepoPathKey, List<CheckRunSummary>>(ttl = 30.seconds, maxEntries = 48)
     private val releasesCache = LruMemoryCache<RepoKey, List<ReleaseSummary>>(ttl = 120.seconds, maxEntries = 32)
     private val discussionsCache = LruMemoryCache<DiscussionsKey, DiscussionListData>(ttl = 60.seconds, maxEntries = 32)
@@ -695,6 +696,7 @@ class GitHubRepository(
         workflowsCache.clear()
         workflowRunsCache.clear()
         workflowJobsCache.clear()
+        jobLogsCache.clear()
         checkRunsCache.clear()
         releasesCache.clear()
         discussionsCache.clear()
@@ -2359,8 +2361,41 @@ class GitHubRepository(
         restService.fetchWorkflowRunJobs(owner, repo, runId)
     }
 
-    suspend fun getJobLogs(owner: String, repo: String, jobId: Long): Result<String> = runCatchingCancellable {
+    fun peekJobLogs(owner: String, repo: String, jobId: Long): String? =
+        jobLogsCache.peek(workflowRunIdKey(owner, repo, jobId))
+
+    suspend fun getJobLogs(
+        owner: String,
+        repo: String,
+        jobId: Long,
+        forceRefresh: Boolean = false
+    ): Result<String> = cachedFetch(
+        cache = jobLogsCache,
+        cacheKey = workflowRunIdKey(owner, repo, jobId),
+        flightNamespace = "jobLogs",
+        forceRefresh = forceRefresh
+    ) {
         restService.fetchJobLogs(owner, repo, jobId)
+    }
+
+    suspend fun preloadJobLogs(
+        owner: String,
+        repo: String,
+        jobs: List<WorkflowJobSummary>,
+        maxJobs: Int = 6
+    ) {
+        val candidates = jobs
+            .filter { it.status == "completed" && peekJobLogs(owner, repo, it.id) == null }
+            .sortedBy { if (it.conclusion == "failure" || it.conclusion == "timed_out") 0 else 1 }
+            .take(maxJobs)
+        if (candidates.isEmpty()) return
+        coroutineScope {
+            candidates.forEach { job ->
+                launch {
+                    runCatchingCancellable { getJobLogs(owner, repo, job.id, forceRefresh = false) }
+                }
+            }
+        }
     }
 
     suspend fun rerunWorkflow(
