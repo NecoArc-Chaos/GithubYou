@@ -348,6 +348,8 @@ private fun IssuePullDetailPaneContent(
     var reviewSyncState by remember(targetKey) {
         mutableStateOf(container.repository.peekPullReviewSyncState(target.owner, target.repo, target.number))
     }
+    // Shared request generation for parent detail refreshes and Review Mode refreshes.
+    val reviewSyncSession = remember(targetKey) { ReviewSyncSession() }
     var showReviewMode by remember(targetKey) { mutableStateOf(false) }
     var reviewModeInitialFilename by remember(targetKey) { mutableStateOf<String?>(null) }
     var pendingMergeConfirmMethod by remember(targetKey) { mutableStateOf<MergeMethod?>(null) }
@@ -369,6 +371,8 @@ private fun IssuePullDetailPaneContent(
     // switching to another issue/PR drops drafts, while hintTitle updates keep them intact.
     var showCommentDialog by remember(targetKey) { mutableStateOf(false) }
     var commentDraft by remember(targetKey) { mutableStateOf("") }
+    var showEditContentDialog by remember(targetKey) { mutableStateOf(false) }
+    var editContentState by remember(targetKey) { mutableStateOf(IssuePullContentEditState()) }
     var showReviewDialog by remember(targetKey) { mutableStateOf(false) }
     var reviewBody by remember(targetKey) { mutableStateOf("") }
     var reviewEvent by remember(targetKey) { mutableStateOf(ReviewEvent.APPROVE) }
@@ -513,7 +517,7 @@ private fun IssuePullDetailPaneContent(
         }
     }
 
-    fun loadDetail(forceRefresh: Boolean = false) {
+    fun loadDetail(forceRefresh: Boolean = false, refreshReviewSync: Boolean = true) {
         scope.launch {
             val cached = container.repository.peekIssueOrPullDetail(target.owner, target.repo, target.number)
             if (cached != null) {
@@ -536,7 +540,12 @@ private fun IssuePullDetailPaneContent(
                         container.repository.getPullFiles(target.owner, target.repo, target.number, forceRefresh = forceRefresh)
                     }
                 } else null
-                val parallelReviewSyncJob = if (expectPull && (reviewSyncState == null || forceRefresh)) {
+                val shouldRefreshReviewSync = expectPull && refreshReviewSync &&
+                    (reviewSyncState == null || forceRefresh)
+                val parallelReviewSyncToken = if (shouldRefreshReviewSync) {
+                    reviewSyncSession.beginRefresh()
+                } else null
+                val parallelReviewSyncJob = if (parallelReviewSyncToken != null) {
                     async {
                         container.repository.getPullReviewSyncState(target.owner, target.repo, target.number, forceRefresh = forceRefresh)
                     }
@@ -556,11 +565,25 @@ private fun IssuePullDetailPaneContent(
                                     .onSuccess { files = it }
                                 filesLoading = false
                             }
-                            if (parallelReviewSyncJob != null) {
-                                parallelReviewSyncJob.await().onSuccess { reviewSyncState = it }
-                            } else if (reviewSyncState == null || forceRefresh) {
-                                container.repository.getPullReviewSyncState(target.owner, target.repo, target.number, forceRefresh = forceRefresh)
-                                    .onSuccess { reviewSyncState = it }
+                            if (parallelReviewSyncJob != null && parallelReviewSyncToken != null) {
+                                val syncResult = parallelReviewSyncJob.await()
+                                reviewSyncState = applyGuardedReviewSyncRefresh(
+                                    session = reviewSyncSession,
+                                    token = parallelReviewSyncToken,
+                                    currentState = reviewSyncState,
+                                    refreshed = syncResult
+                                )
+                            } else if (refreshReviewSync && (reviewSyncState == null || forceRefresh)) {
+                                val token = reviewSyncSession.beginRefresh()
+                                val syncResult = container.repository.getPullReviewSyncState(
+                                    target.owner, target.repo, target.number, forceRefresh = forceRefresh
+                                )
+                                reviewSyncState = applyGuardedReviewSyncRefresh(
+                                    session = reviewSyncSession,
+                                    token = token,
+                                    currentState = reviewSyncState,
+                                    refreshed = syncResult
+                                )
                             }
                         } else {
                             parallelFilesJob?.cancel()
@@ -860,7 +883,13 @@ private fun IssuePullDetailPaneContent(
                                         }
                                     },
                                     onToggleDraft = toggleDraft,
-                                    supportsDraftToggle = capabilities.supportsDraftToggle
+                                    supportsDraftToggle = capabilities.supportsDraftToggle,
+                                    onEditContent = if (canEditIssueOrPullContent(item.viewerCanUpdate, capabilities.supportsGraphQl)) {
+                                        {
+                                            editContentState = editContentState.start(item.title, item.body)
+                                            showEditContentDialog = true
+                                        }
+                                    } else null
                                 )
                             }
 
@@ -1539,7 +1568,10 @@ private fun IssuePullDetailPaneContent(
             allowedMergeMethods = allowedMergeMethods,
             onSelectMergeMethod = { selectedMergeMethod = it },
             onSyncStateUpdated = { reviewSyncState = it },
-            onReloadDetail = { loadDetail(forceRefresh = true) },
+            onReloadDetail = { refreshReviewSync ->
+                loadDetail(forceRefresh = true, refreshReviewSync = refreshReviewSync)
+            },
+            reviewSyncSession = reviewSyncSession,
             onMergeClick = { method -> pendingMergeConfirmMethod = method },
             onMessage = onMessage,
             onDismiss = { showReviewMode = false },
@@ -1552,6 +1584,7 @@ private fun IssuePullDetailPaneContent(
         val canInlineComment = !detail?.headRefOid.isNullOrBlank()
         val hasDialogAbove = showCommentDialog ||
             showReviewDialog ||
+            showEditContentDialog ||
             pendingDiffCommentTarget != null ||
             editingComment != null ||
             deletingComment != null ||
@@ -1698,6 +1731,91 @@ private fun IssuePullDetailPaneContent(
                         labelProvider = { strings.reviewEventLabel(it) }
                     )
                 }
+            }
+        )
+    }
+
+    val editContentItem = detail
+    if (showEditContentDialog && editContentItem != null) {
+        val isPrKind = editContentItem.kind == IssueOrPullKind.PULL_REQUEST
+        MaxxingFullScreenEditorScaffold(
+            title = if (isPrKind) strings.issueEditPullTitle else strings.issueEditIssueTitle,
+            subtitle = "${editContentItem.repoFullName} #${editContentItem.number}",
+            saveLabel = strings.save,
+            canSave = editContentState.canSave && !attachmentController.isUploading,
+            isSubmitting = editContentState.isSubmitting,
+            errorMsg = editContentState.errorMessage,
+            bodyValue = editContentState.body,
+            onBodyChange = { editContentState = editContentState.updateBody(it) },
+            bodyLabel = strings.issueEditBodyLabel,
+            supportsMarkdownPreview = true,
+            onAttachMedia = {
+                attachmentController.attach { snippet ->
+                    editContentState = editContentState.updateBody(
+                        appendAttachmentMarkdown(editContentState.body, snippet)
+                    )
+                }
+            },
+            isAttachingMedia = attachmentController.isUploading,
+            onDismiss = {
+                if (!editContentState.isSubmitting) {
+                    showEditContentDialog = false
+                    editContentState = IssuePullContentEditState()
+                }
+            },
+            onSave = {
+                if (editContentState.isSubmitting || attachmentController.isUploading) {
+                    return@MaxxingFullScreenEditorScaffold
+                }
+                if (!editContentItem.viewerCanUpdate ||
+                    !container.repository.activeCapabilities().supportsGraphQl
+                ) {
+                    return@MaxxingFullScreenEditorScaffold
+                }
+                val nextState = editContentState.beginSubmit()
+                    ?: return@MaxxingFullScreenEditorScaffold
+                editContentState = nextState
+                val title = nextState.title.trim()
+                val body = nextState.body
+                scope.launch {
+                    executeIssuePullContentEditSave(
+                        currentState = { editContentState },
+                        applyState = { editContentState = it },
+                        update = {
+                            container.repository.updateIssueOrPullContent(
+                                owner = target.owner,
+                                repo = target.repo,
+                                number = target.number,
+                                nodeId = editContentItem.id,
+                                kind = editContentItem.kind,
+                                title = title,
+                                body = body
+                            )
+                        },
+                        failedMessage = if (isPrKind) strings.failedUpdatePullRequest else strings.failedUpdateIssue,
+                        errorMessage = { err, fallback -> strings.errorMessage(err, fallback) },
+                        onMessage = onMessage,
+                        onUpdated = {
+                            showEditContentDialog = false
+                            detail = detail?.copy(title = title, body = body)
+                            onMessage(
+                                if (isPrKind) strings.pullRequestUpdatedMessage
+                                else strings.issueUpdatedMessage
+                            )
+                            loadDetail(forceRefresh = true)
+                        }
+                    )
+                }
+            },
+            headerContent = {
+                OutlinedTextField(
+                    value = editContentState.title,
+                    onValueChange = { editContentState = editContentState.updateTitle(it) },
+                    enabled = !editContentState.isSubmitting,
+                    label = { Text(strings.repoIssueTitleLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         )
     }
@@ -2681,7 +2799,8 @@ internal fun DetailHeaderCard(
     onEditMilestone: () -> Unit,
     onRequestReviewers: () -> Unit,
     onToggleDraft: () -> Unit,
-    supportsDraftToggle: Boolean = true
+    supportsDraftToggle: Boolean = true,
+    onEditContent: (() -> Unit)? = null
 ) {
     val strings = appStrings()
     val graphitePalette = LocalGraphitePalette.current
@@ -2839,11 +2958,18 @@ internal fun DetailHeaderCard(
             val canAccessPrMeta = item.kind == IssueOrPullKind.PULL_REQUEST &&
                 item.state == IssueOrPullState.OPEN &&
                 (item.viewerCanEditMetadata || item.viewerCanUpdate)
-            if (item.viewerCanEditMetadata || canAccessPrMeta) {
+            if (item.viewerCanEditMetadata || canAccessPrMeta || onEditContent != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (onEditContent != null) {
+                        AssistChip(
+                            onClick = onEditContent,
+                            leadingIcon = { Icon(Lucide.Pencil, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                            label = { Text(strings.issueEditContentAction) }
+                        )
+                    }
                     if (item.viewerCanEditMetadata) {
                         AssistChip(
                             onClick = onEditLabels,
