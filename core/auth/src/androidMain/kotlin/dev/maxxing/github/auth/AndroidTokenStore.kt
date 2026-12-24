@@ -12,6 +12,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import dev.maxxing.github.model.AuthSession
+import dev.maxxing.github.model.FeedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -197,6 +198,17 @@ private class AndroidKeystoreTokenStore(
             .getOrDefault(ExperimentalPreferences())
     }
 
+    override suspend fun saveFeedPreferences(prefs: FeedPreferences) {
+        this.prefs.edit().putString(KEY_FEED_PREFS, json.encodeToString(prefs)).apply()
+    }
+
+    override suspend fun loadFeedPreferences(): FeedPreferences {
+        val raw = prefs.getString(KEY_FEED_PREFS, null) ?: return FeedPreferences()
+        return runCatching { json.decodeFromString<FeedPreferences>(raw) }
+            .getOrDefault(FeedPreferences())
+            .normalized()
+    }
+
     override suspend fun saveSeenNotificationMarkers(markers: Map<String, String>) {
         prefs.edit().putString(KEY_SEEN_NOTIFS, json.encodeToString(markers)).apply()
     }
@@ -247,6 +259,7 @@ private class AndroidKeystoreTokenStore(
         private const val KEY_NOTIF_PREFS = "notif_prefs"
         private const val KEY_UPDATE_PREFS = "update_prefs"
         private const val KEY_EXPERIMENTAL_PREFS = "experimental_prefs"
+        private const val KEY_FEED_PREFS = "feed_prefs"
         private const val KEY_SEEN_NOTIFS = "seen_notifs"
         private const val KEY_PINNED_REPOS = "pinned_repos"
     }

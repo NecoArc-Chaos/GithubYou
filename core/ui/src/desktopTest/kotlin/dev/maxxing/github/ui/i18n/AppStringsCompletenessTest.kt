@@ -34,7 +34,19 @@ class AppStringsCompletenessTest {
         "timelineUnrecognized",        // "{0} {1}": actor + GitHub's own phrase
         "providerGitHub",              // "GitHub" (product name)
         "othersCodebergPreset",        // "Codeberg" (product name)
-        "othersInstanceUrlPlaceholder" // "https://codeberg.org" (URL placeholder)
+        "othersInstanceUrlPlaceholder", // "https://codeberg.org" (URL placeholder)
+        "feedCommunitySignal",         // "{0} · {1}" platform · score
+        "feedPlatformAndroid",         // product name
+        "feedPlatformLinux",
+        "feedPlatformMacos",
+        "feedPlatformWindows",
+        "feedSignalHackerNews",        // product name
+        "feedSignalLobsters",
+        "feedSignalNpm",
+        "feedSignalReddit",
+        "feedSourceHnShowhn",          // product name
+        "feedSourceLobsters",
+        "feedSourceOssInsight"
     )
 
     /** Keys whose Simplified or Traditional Chinese value is intentionally identical to English. */
@@ -55,7 +67,21 @@ class AppStringsCompletenessTest {
         "timelineUnrecognized",        // "{0} {1}": actor + GitHub's own phrase
         "providerGitHub",              // "GitHub" (product name)
         "othersCodebergPreset",        // "Codeberg" (product name)
-        "othersInstanceUrlPlaceholder" // "https://codeberg.org" (URL placeholder)
+        "othersInstanceUrlPlaceholder", // "https://codeberg.org" (URL placeholder)
+        "feedCommunitySignal",         // "{0} · {1}" platform · score
+        "feedPlatformAndroid",         // product name
+        "feedPlatformLinux",
+        "feedPlatformMacos",
+        "feedPlatformWindows",
+        "feedSignalHackerNews",        // product name
+        "feedSignalLobsters",
+        "feedSignalNpm",
+        "feedSignalReddit",
+        "feedSourceGithubTrendingApi", // product name
+        "feedSourceHnShowhn",
+        "feedSourceLobsters",
+        "feedSourceNpmRegistry",
+        "feedSourceOssInsight"
     )
 
     private val allLocalizedStrings = listOf(

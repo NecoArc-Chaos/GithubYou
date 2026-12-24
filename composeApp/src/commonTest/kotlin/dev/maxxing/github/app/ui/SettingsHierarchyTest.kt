@@ -1,6 +1,7 @@
 package dev.maxxing.github.app.ui
 
 import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.Compass
 import com.composables.icons.lucide.Lucide
 import dev.maxxing.github.app.AppUpdateCheckState
 import dev.maxxing.github.app.PlatformCapabilities
@@ -195,6 +196,11 @@ class SettingsHierarchyTest {
 
         val experimental = items.first { it.section == SettingsSection.EXPERIMENTAL }
         assertEquals("1 enabled", experimental.subtitle)
+
+        val feeds = items.first { it.section == SettingsSection.FEEDS }
+        assertEquals("Discover Sources", feeds.title)
+        assertEquals("Choose sources for Trending and Featured", feeds.subtitle)
+        assertEquals(Lucide.Compass, feeds.icon)
 
         assertEquals(
             "v1.0.89 (abc1234) · Update available: v1.0.90",

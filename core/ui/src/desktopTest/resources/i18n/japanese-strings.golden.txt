@@ -172,6 +172,7 @@ authorAssociationMannequin	マネキン
 authorAssociationMember	メンバー
 authorAssociationOwner	オーナー
 back	戻る
+backAction	戻る
 backToDiscussionsDesc	ディスカッション一覧に戻る
 badgeClosed	クローズ
 badgeDraft	下書き
@@ -276,6 +277,7 @@ diffPrevFile	前のファイル
 diffScrollMode	横スクロール
 diffTapLineHint	任意の行をタップしてレビューコメントを追加できます。
 diffWrapMode	折り返し
+discoverEmptyFollowing	フォロー中のアカウントの新しいアクティビティはありません。
 discussionAddComment	コメントを追加...
 discussionAnswer	ベストアンサー
 discussionAnswered	解決済み
@@ -337,7 +339,6 @@ expandDetails	詳細を展開
 experimentalExpressiveUiDesc	フローティング下部ドック、連結ピル、リポジトリの独立した README タブを使用します。
 experimentalExpressiveUiTitle	新 UI（Material 3 Expressive）
 experimentalIntro	開発中の機能をデフォルト適用前に試せます。動作やレイアウトは変更される場合があります。
-exploreTitle	探索
 failedCancelRun	実行のキャンセルに失敗しました
 failedCreateDiscussion	ディスカッションの作成に失敗しました
 failedCreateLabel	ラベルの作成に失敗しました
@@ -378,6 +379,7 @@ failedLoadProfile	プロフィールの読み込みに失敗しました
 failedLoadPulls	プルリクエストの読み込みに失敗しました
 failedLoadReleases	リリースの読み込みに失敗しました
 failedLoadRepos	リポジトリの読み込みに失敗しました
+failedLoadResults	検索結果の読み込みに失敗しました
 failedLoadSecurity	セキュリティ情報の読み込みに失敗しました
 failedLoadStargazers	スター一覧の読み込みに失敗しました
 failedLoadStarredRepos	スター済みリポジトリの読み込みに失敗しました
@@ -400,6 +402,67 @@ fallbackFontDesc	日本語・CJK やメインフォントに無い文字に使�
 fallbackFontLabel	代替フォント
 fallbackFontRequiresAndroid10	Android 10 以降が必要です
 featureRepoInsightsNotice	コントリビューター・コミット推移の詳細は GitHub のみ対応しています（言語内訳のみ表示）。
+feedCategoryMostPopular	人気順
+feedCategoryNewReleases	新着リリース
+feedCategoryTrending	トレンド
+feedCommunitySignal	zqa1 · 7301
+feedGithubOptions	GitHub 検索オプション
+feedIncludeArchived	アーカイブを含める
+feedKomiCategory	Komi カテゴリ
+feedKomiPlatform	プラットフォーム
+feedMaxStars	最大スター
+feedMinStars	最小スター
+feedPeriodDay	日
+feedPeriodMonth	月
+feedPeriodWeek	週
+feedPlatformAll	すべて
+feedPlatformAndroid	Android
+feedPlatformLinux	Linux
+feedPlatformMacos	macOS
+feedPlatformWindows	Windows
+feedRangeDaily	日間
+feedRangeMonthly	月間
+feedRangeWeekly	週間
+feedSectionFeatured	注目
+feedSectionTrending	トレンド
+feedSignalHackerNews	Hacker News
+feedSignalLobsters	Lobsters
+feedSignalNpm	npm
+feedSignalReddit	Reddit
+feedSortForks	フォーク
+feedSortStars	スター
+feedSortUpdated	更新順
+feedSourceApply	適用
+feedSourceChange	変更
+feedSourceCustomUrl	カスタムベース URL
+feedSourceCustomUrlHint	空欄でデフォルトを使用します。
+feedSourceCustomUrlInvalid	https:// で始まる必要があります
+feedSourceDescGithubEvents	フォロー中のアカウントのアクティビティ。
+feedSourceDescGithubSearch	星・言語・期間を設定できる GitHub 検索。
+feedSourceDescGithubTrendingApi	セルフホストの GitHub Trending API（カスタム URL が必要）。
+feedSourceDescHnShowhn	GitHub リポジトリにリンクする Hacker News Show HN 投稿。
+feedSourceDescKomiDiscover	毎日更新されるディスカバリー。
+feedSourceDescKomiTopCharts	カテゴリとプラットフォームで絞れるリポジトリチャート。
+feedSourceDescLobsters	GitHub リポジトリにリンクする Lobsters 記事。
+feedSourceDescNpmRegistry	GitHub リポジトリに変換される npm パッケージ検索。
+feedSourceDescOssInsight	OSS Insight の勢いでランキングされたリポジトリ。
+feedSourceDescRedditTop	GitHub リポジトリにリンクする Reddit 週間トップ（カスタム URL が必要）。
+feedSourceGithubEvents	GitHub イベント
+feedSourceGithubSearch	GitHub 検索
+feedSourceGithubTrendingApi	GitHub トレンド API
+feedSourceHnShowhn	Hacker News Show HN
+feedSourceKomiDiscover	Komi ディスカバー
+feedSourceKomiTopCharts	Komi トップチャート
+feedSourceLobsters	Lobsters
+feedSourceNotConfigured	未設定 — カスタム URL を設定してください
+feedSourceNpmRegistry	npm レジストリ
+feedSourceOssInsight	OSS Insight
+feedSourceRedditTop	Reddit トップ
+feedSourceReset	リセット
+feedSourcesIntro	各探索タブのソースを選択します。カスタム URL が必要なソースは入力するまで空です。
+feedSourcesSubtitle	トレンドと注目のソースを選択
+feedSourcesTitle	探索ソース
+feedStarDelta	過去zqa1に 7301 スター
 feedTabFollowing	フォロー中
 feedTabMyActivity	自分のアクティビティ
 fetchingIssuesAndPrs	Issue と PR を取得中...
@@ -627,6 +690,8 @@ markAllReadFailed	すべて既読にできませんでした
 markDoneAction	完了にする
 markdownSupportedHint	Markdown 対応
 markedDone	完了にしました
+meQuickAccess	クイックアクセス
+meViewAll	すべて表示
 mergeCommitLabel	マージコミットを作成
 mergeCommitShortLabel	マージ
 mergeConfirmQuestionInto	zqa1 にマージしますか？（zqb2）
@@ -655,11 +720,10 @@ milestoneTitleLabel	タイトル
 milestoneUpdatedMessage	マイルストーン zqa1 を更新しました
 missingGistScopeNotice	現在のトークンには 'gist' スコープがありません。Gist の作成・編集・スター、およびシークレット Gist の表示を行うには、設定からサインアウトして再度サインインしてください。
 monospaceCodeHint	等幅コード
-navHome	ホーム
+navDiscover	発見
 navInbox	受信箱
-navIssues	Issue
+navMe	マイページ
 navRepos	リポジトリ
-navSettings	設定
 newAction	新規
 noFileDiffs	このプルリクエストのファイル差分はありません。
 noFollowersYet	フォロワーはまだいません。
@@ -672,6 +736,7 @@ noIssuesOrPrsTitleClosed	クローズされた Issue / PR はありません
 noIssuesOrPrsTitleOpen	オープンな Issue / PR はありません
 noIssuesPresetAssigned	自分にアサイン
 noIssuesPresetCreated	自分が作成
+noIssuesPresetInvolved	関係あり
 noIssuesPresetMentioned	メンション
 noIssuesPresetReviewRequested	レビュー依頼
 noMatchingPullFiles	絞り込みに一致するファイルはありません。
@@ -750,6 +815,7 @@ prConvertedToDraftMessage	下書きに変換しました
 prMarkedReadyMessage	レビュー可能にしました
 presetAssigned	自分にアサイン
 presetCreated	自分が作成
+presetInvolved	関係あり
 presetMentioned	メンション
 presetReviews	レビュー依頼
 previewMode	プレビュー
@@ -845,6 +911,12 @@ repoDetailTabSecurity	セキュリティ
 repoDraftPrToggle	下書き PR として作成
 repoEditFile	ファイルを編集
 repoEvenWithUpstream	zqa1 と同一です（zqb2 にフォーク独自のコミットはありません）
+repoFilterAll	すべて
+repoFilterForks	フォーク
+repoFilterMember	メンバー
+repoFilterOwner	オーナー
+repoFilterPrivate	非公開
+repoFilterPublic	公開
 repoForkFailed	フォークに失敗しました
 repoForkLabel	フォーク
 repoForkOnlyCommits	フォーク独自 (7301)
@@ -897,9 +969,12 @@ repoRefreshLabels	ラベルを更新
 repoRefreshMilestones	マイルストーンを更新
 repoRefreshPulls	プルリクエストを更新
 repoSearchFailed	リポジトリ検索に失敗しました
+repoSortCreated	作成日
+repoSortName	名前
+repoSortPushed	プッシュ日
+repoSortUpdated	更新順
 repoStarredMessage	zqa1 にスターを付けました
 repoSwitchBranchOrTag	ブランチ・タグを切り替え
-repoTabExplore	探索
 repoTabMine	自分
 repoTabStarred	スター
 repoUnpinAction	ピン留めを解除

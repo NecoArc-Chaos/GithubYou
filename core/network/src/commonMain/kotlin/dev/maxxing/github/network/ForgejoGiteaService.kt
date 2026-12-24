@@ -534,6 +534,8 @@ class ForgejoGiteaService(
                 IssueFilterPreset.ASSIGNED -> parameter("assigned", true)
                 IssueFilterPreset.REVIEW_REQUESTED -> parameter("review_requested", true)
                 IssueFilterPreset.MENTIONED -> parameter("mentioned", true)
+                // Forgejo/Gitea has no "involves" filter; show all accessible issues.
+                IssueFilterPreset.INVOLVED -> Unit
             }
         }
         if (!res.status.isSuccess()) {

@@ -2,6 +2,7 @@ package dev.maxxing.github.auth
 
 import dev.maxxing.github.model.AuthSession
 import dev.maxxing.github.model.DeviceCodeState
+import dev.maxxing.github.model.FeedPreferences
 import dev.maxxing.github.model.ProviderType
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -48,6 +49,9 @@ class SessionManager(
     private val _experimentalPreferences = MutableStateFlow(ExperimentalPreferences())
     val experimentalPreferences: StateFlow<ExperimentalPreferences> = _experimentalPreferences.asStateFlow()
 
+    private val _feedPreferences = MutableStateFlow(FeedPreferences())
+    val feedPreferences: StateFlow<FeedPreferences> = _feedPreferences.asStateFlow()
+
     private val _pinnedRepos = MutableStateFlow<List<String>>(emptyList())
     val pinnedRepos: StateFlow<List<String>> = _pinnedRepos.asStateFlow()
 
@@ -61,6 +65,7 @@ class SessionManager(
             val notifDeferred = async { tokenStore.loadNotificationPreferences() }
             val updateDeferred = async { tokenStore.loadUpdatePreferences() }
             val experimentalDeferred = async { tokenStore.loadExperimentalPreferences() }
+            val feedDeferred = async { tokenStore.loadFeedPreferences() }
             val indexDeferred = async { tokenStore.loadAccountIndex() }
 
             val savedClientId = clientIdDeferred.await()
@@ -71,6 +76,7 @@ class SessionManager(
             _notificationPreferences.value = notifDeferred.await()
             _updatePreferences.value = updateDeferred.await()
             _experimentalPreferences.value = experimentalDeferred.await()
+            _feedPreferences.value = feedDeferred.await().normalized()
 
             val index = indexDeferred.await()
             val loadedAccounts = mutableListOf<AuthSession>()
@@ -266,6 +272,12 @@ class SessionManager(
     suspend fun updateExperimentalPreferences(prefs: ExperimentalPreferences) {
         _experimentalPreferences.value = prefs
         tokenStore.saveExperimentalPreferences(prefs)
+    }
+
+    suspend fun updateFeedPreferences(prefs: FeedPreferences) {
+        val normalized = prefs.normalized()
+        _feedPreferences.value = normalized
+        tokenStore.saveFeedPreferences(normalized)
     }
 
     suspend fun loadSeenNotificationMarkers(accountId: String? = _activeAccountId.value): Map<String, String> =

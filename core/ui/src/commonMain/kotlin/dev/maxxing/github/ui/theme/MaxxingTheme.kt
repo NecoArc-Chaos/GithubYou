@@ -90,7 +90,10 @@ val MaxxingShapes = Shapes(
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp)
+    largeIncreased = RoundedCornerShape(32.dp),
+    extraLarge = RoundedCornerShape(36.dp),
+    extraLargeIncreased = RoundedCornerShape(40.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp)
 )
 
 val MaxxingTypography = Typography(

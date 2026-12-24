@@ -172,6 +172,7 @@ authorAssociationMannequin	MANNEQUIN
 authorAssociationMember	MEMBER
 authorAssociationOwner	OWNER
 back	Back
+backAction	Back
 backToDiscussionsDesc	Back to discussions
 badgeClosed	CLOSED
 badgeDraft	DRAFT
@@ -276,6 +277,7 @@ diffPrevFile	Prev file
 diffScrollMode	Scroll
 diffTapLineHint	Tap any diff line to add a review comment.
 diffWrapMode	Wrap
+discoverEmptyFollowing	No recent activity from accounts you follow.
 discussionAddComment	Add a comment...
 discussionAnswer	Answer
 discussionAnswered	Answered
@@ -337,7 +339,6 @@ expandDetails	Expand details
 experimentalExpressiveUiDesc	Use floating bottom docks, connected pills, and a separate README tab in repositories.
 experimentalExpressiveUiTitle	Redesigned UI (Material 3 Expressive)
 experimentalIntro	Try in-progress features before they become the default. Layouts and behavior may change.
-exploreTitle	Explore
 failedCancelRun	Failed to cancel run
 failedCreateDiscussion	Failed to create discussion
 failedCreateLabel	Failed to create label
@@ -378,6 +379,7 @@ failedLoadProfile	Failed to load profile
 failedLoadPulls	Failed to load pull requests
 failedLoadReleases	Failed to load releases
 failedLoadRepos	Failed to load repositories
+failedLoadResults	Failed to load search results
 failedLoadSecurity	Failed to load security overview
 failedLoadStargazers	Failed to load stargazers
 failedLoadStarredRepos	Failed to load starred repositories
@@ -400,6 +402,67 @@ fallbackFontDesc	Used for Japanese / CJK and glyphs missing in primary
 fallbackFontLabel	Fallback Font
 fallbackFontRequiresAndroid10	Requires Android 10 or later
 featureRepoInsightsNotice	Detailed contributor and commit graphs require GitHub; language breakdown is shown below.
+feedCategoryMostPopular	Most popular
+feedCategoryNewReleases	New releases
+feedCategoryTrending	Trending
+feedCommunitySignal	zqa1 · 7301
+feedGithubOptions	GitHub Search options
+feedIncludeArchived	Include archived
+feedKomiCategory	Komi category
+feedKomiPlatform	Platform
+feedMaxStars	Max stars
+feedMinStars	Min stars
+feedPeriodDay	day
+feedPeriodMonth	month
+feedPeriodWeek	week
+feedPlatformAll	All
+feedPlatformAndroid	Android
+feedPlatformLinux	Linux
+feedPlatformMacos	macOS
+feedPlatformWindows	Windows
+feedRangeDaily	Daily
+feedRangeMonthly	Monthly
+feedRangeWeekly	Weekly
+feedSectionFeatured	Featured
+feedSectionTrending	Trending
+feedSignalHackerNews	Hacker News
+feedSignalLobsters	Lobsters
+feedSignalNpm	npm
+feedSignalReddit	Reddit
+feedSortForks	Forks
+feedSortStars	Stars
+feedSortUpdated	Updated
+feedSourceApply	Apply
+feedSourceChange	Change
+feedSourceCustomUrl	Custom base URL
+feedSourceCustomUrlHint	Leave empty to use the default endpoint.
+feedSourceCustomUrlInvalid	Must start with https://
+feedSourceDescGithubEvents	Activity from accounts you follow.
+feedSourceDescGithubSearch	GitHub Search with configurable stars language and time window.
+feedSourceDescGithubTrendingApi	Self-hosted GitHub Trending API (requires a custom URL).
+feedSourceDescHnShowhn	Hacker News Show HN posts linking to GitHub repositories.
+feedSourceDescKomiDiscover	Daily rotating discovery picks.
+feedSourceDescKomiTopCharts	Curated repository charts with category and platform filters.
+feedSourceDescLobsters	Lobsters stories linking to GitHub repositories.
+feedSourceDescNpmRegistry	npm package search mapped to GitHub repositories.
+feedSourceDescOssInsight	Trending repositories ranked by OSS Insight momentum.
+feedSourceDescRedditTop	Reddit weekly top posts linking to GitHub repositories (requires a custom URL).
+feedSourceGithubEvents	GitHub Events
+feedSourceGithubSearch	GitHub Search
+feedSourceGithubTrendingApi	GitHub Trending API
+feedSourceHnShowhn	Hacker News Show HN
+feedSourceKomiDiscover	Komi Discover
+feedSourceKomiTopCharts	Komi Top Charts
+feedSourceLobsters	Lobsters
+feedSourceNotConfigured	Not configured — set a custom URL
+feedSourceNpmRegistry	npm Registry
+feedSourceOssInsight	OSS Insight
+feedSourceRedditTop	Reddit Top
+feedSourceReset	Reset
+feedSourcesIntro	Pick the source backing each Discover tab. Sources that need a custom URL stay empty until you provide one.
+feedSourcesSubtitle	Choose sources for Trending and Featured
+feedSourcesTitle	Discover Sources
+feedStarDelta	7301 stars in the past zqa1
 feedTabFollowing	Following
 feedTabMyActivity	My Activity
 fetchingIssuesAndPrs	Fetching your issues & PRs...
@@ -627,6 +690,8 @@ markAllReadFailed	Failed
 markDoneAction	Mark done
 markdownSupportedHint	Markdown supported
 markedDone	Marked done
+meQuickAccess	Quick access
+meViewAll	View all
 mergeCommitLabel	Create a merge commit
 mergeCommitShortLabel	Merge
 mergeConfirmQuestionInto	Are you sure you want to merge into zqa1 using zqb2?
@@ -655,11 +720,10 @@ milestoneTitleLabel	Title
 milestoneUpdatedMessage	Updated milestone zqa1
 missingGistScopeNotice	Your current sign-in token lacks 'gist' scope. Sign out in Settings and sign in again to create, edit, star, or view secret Gists.
 monospaceCodeHint	Monospace code
-navHome	Home
+navDiscover	Discover
 navInbox	Inbox
-navIssues	Issues
+navMe	Me
 navRepos	Repos
-navSettings	Settings
 newAction	New
 noFileDiffs	No file diffs returned for this pull request.
 noFollowersYet	No followers yet.
@@ -672,6 +736,7 @@ noIssuesOrPrsTitleClosed	No Closed Issues or PRs
 noIssuesOrPrsTitleOpen	No Open Issues or PRs
 noIssuesPresetAssigned	assigned
 noIssuesPresetCreated	created
+noIssuesPresetInvolved	involved
 noIssuesPresetMentioned	mentioned
 noIssuesPresetReviewRequested	review requested
 noMatchingPullFiles	No files match the filter.
@@ -750,6 +815,7 @@ prConvertedToDraftMessage	Converted PR to draft
 prMarkedReadyMessage	Marked PR ready for review
 presetAssigned	Assigned
 presetCreated	Created
+presetInvolved	Involved
 presetMentioned	Mentioned
 presetReviews	Reviews
 previewMode	Preview
@@ -845,6 +911,12 @@ repoDetailTabSecurity	Security
 repoDraftPrToggle	Create as draft PR
 repoEditFile	Edit file
 repoEvenWithUpstream	Even with zqa1 (no unique fork commits on zqb2)
+repoFilterAll	All
+repoFilterForks	Forks
+repoFilterMember	Member
+repoFilterOwner	Owner
+repoFilterPrivate	Private
+repoFilterPublic	Public
 repoForkFailed	Fork failed
 repoForkLabel	Fork repository
 repoForkOnlyCommits	Fork only (7301)
@@ -897,9 +969,12 @@ repoRefreshLabels	Refresh labels
 repoRefreshMilestones	Refresh milestones
 repoRefreshPulls	Refresh Pull Requests
 repoSearchFailed	Repository search failed
+repoSortCreated	Created
+repoSortName	Name
+repoSortPushed	Pushed
+repoSortUpdated	Updated
 repoStarredMessage	Starred zqa1
 repoSwitchBranchOrTag	Switch branch or tag
-repoTabExplore	Explore
 repoTabMine	My Repos
 repoTabStarred	Starred
 repoUnpinAction	Unpin repository

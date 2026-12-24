@@ -494,4 +494,18 @@ class AppStringsTest {
         assertEquals("Select Font File (.ttf / .otf / .ttc)", EnglishStrings.fontFileChooserTitle)
         assertEquals("Font files (*.ttf, *.otf, *.ttc)", EnglishStrings.fontFileFilterLabel)
     }
+
+    @Test
+    fun discoverAndMeNavigationAndInvolvedPresetAreLocalized() {
+        assertEquals("Discover", EnglishStrings.navDiscover)
+        assertEquals("発見", JapaneseStrings.navDiscover)
+        assertEquals("Me", EnglishStrings.navMe)
+        assertEquals("マイページ", JapaneseStrings.navMe)
+        assertEquals("Involved", EnglishStrings.issueFilterPresetLabel(IssueFilterPreset.INVOLVED))
+        assertEquals("関係あり", JapaneseStrings.issueFilterPresetLabel(IssueFilterPreset.INVOLVED))
+        assertEquals("Discover Sources", EnglishStrings.feedSourcesTitle)
+        assertEquals("探索ソース", JapaneseStrings.feedSourcesTitle)
+        assertEquals("GitHub Search options", EnglishStrings.feedGithubOptions)
+        assertEquals("GitHub 検索オプション", JapaneseStrings.feedGithubOptions)
+    }
 }

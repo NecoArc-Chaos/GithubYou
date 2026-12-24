@@ -81,6 +81,7 @@ abstract class AppStrings internal constructor(val language: AppLanguage) : Gene
         IssueFilterPreset.ASSIGNED -> presetAssigned
         IssueFilterPreset.REVIEW_REQUESTED -> presetReviews
         IssueFilterPreset.MENTIONED -> presetMentioned
+        IssueFilterPreset.INVOLVED -> presetInvolved
     }
 
     fun issueStateFilterLabel(filter: IssueStateFilter): String = when (filter) {
@@ -147,6 +148,7 @@ abstract class AppStrings internal constructor(val language: AppLanguage) : Gene
             IssueFilterPreset.ASSIGNED -> noIssuesPresetAssigned
             IssueFilterPreset.REVIEW_REQUESTED -> noIssuesPresetReviewRequested
             IssueFilterPreset.MENTIONED -> noIssuesPresetMentioned
+            IssueFilterPreset.INVOLVED -> noIssuesPresetInvolved
         }
         return when (state) {
             IssueStateFilter.OPEN -> noIssuesOrPrsBodyOpen(presetText)

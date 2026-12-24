@@ -27,7 +27,8 @@ enum class IssueFilterPreset {
     CREATED,
     ASSIGNED,
     REVIEW_REQUESTED,
-    MENTIONED
+    MENTIONED,
+    INVOLVED
 }
 
 @Serializable

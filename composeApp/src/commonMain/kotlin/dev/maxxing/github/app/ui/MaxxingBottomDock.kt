@@ -79,6 +79,7 @@ import com.composables.icons.lucide.GitPullRequest
 import com.composables.icons.lucide.Inbox
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.User
 import dev.maxxing.github.ui.i18n.appStrings
 
 /** Controls whether the experimental Material 3 Expressive UI redesign is active. Defaults to true (opt-out). */
@@ -959,17 +960,16 @@ fun MaxxingDockHorizontalRow(
 }
 
 /**
- * Home Bottom Dock using real MD3E `HorizontalFloatingToolbar` (vibrant) + Connected Pill items
- * + detached Expressive squircle/circle Settings FAB!
+ * Discover Bottom Dock using real MD3E `HorizontalFloatingToolbar` + connected pill items for
+ * the other three primary tabs (Repositories / Inbox / Me).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun MaxxingHomeBottomDock(
+fun MaxxingDiscoverBottomDock(
     unreadCount: Int,
-    onOpenInbox: () -> Unit,
-    onOpenIssues: () -> Unit,
     onOpenRepos: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenInbox: () -> Unit,
+    onOpenMe: () -> Unit,
     visible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -1001,34 +1001,27 @@ fun MaxxingHomeBottomDock(
                     HomeConnectedPillItem(
                         index = 0,
                         count = 3,
+                        icon = Lucide.FolderGit2,
+                        label = strings.navRepos,
+                        onClick = onOpenRepos
+                    )
+                    HomeConnectedPillItem(
+                        index = 1,
+                        count = 3,
                         icon = Lucide.Inbox,
                         label = strings.navInbox,
                         badgeCount = unreadCount,
                         onClick = onOpenInbox
                     )
                     HomeConnectedPillItem(
-                        index = 1,
-                        count = 3,
-                        icon = Lucide.GitPullRequest,
-                        label = strings.navIssues,
-                        onClick = onOpenIssues
-                    )
-                    HomeConnectedPillItem(
                         index = 2,
                         count = 3,
-                        icon = Lucide.FolderGit2,
-                        label = strings.navRepos,
-                        onClick = onOpenRepos
+                        icon = Lucide.User,
+                        label = strings.navMe,
+                        onClick = onOpenMe
                     )
                 }
             }
-
-            // Detached 4th button: unified MD3E circle button for Settings
-            MaxxingDockCircleButton(
-                icon = Lucide.Settings,
-                contentDescription = strings.navSettings,
-                onClick = onOpenSettings
-            )
         }
     }
 }

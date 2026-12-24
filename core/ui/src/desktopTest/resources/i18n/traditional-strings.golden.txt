@@ -172,6 +172,7 @@ authorAssociationMannequin	佔位賬號
 authorAssociationMember	成員
 authorAssociationOwner	所有者
 back	返回
+backAction	返回
 backToDiscussionsDesc	返回討論列表
 badgeClosed	已關閉
 badgeDraft	草稿
@@ -276,6 +277,7 @@ diffPrevFile	上一個檔案
 diffScrollMode	橫向滾動
 diffTapLineHint	點選任意差異行即可新增審查評論。
 diffWrapMode	自動換行
+discoverEmptyFollowing	關注的帳號尚無動態。
 discussionAddComment	新增評論...
 discussionAnswer	最佳答案
 discussionAnswered	已解答
@@ -337,7 +339,6 @@ expandDetails	展開詳情
 experimentalExpressiveUiDesc	在儲存庫中使用懸浮底部工具列、連結膠囊以及獨立的 README 分頁。
 experimentalExpressiveUiTitle	新版介面（Material 3 Expressive）
 experimentalIntro	在成為預設體驗前搶先試用開發中的功能。版面與行為可能會變動。
-exploreTitle	探索
 failedCancelRun	取消執行失敗
 failedCreateDiscussion	建立討論失敗
 failedCreateLabel	建立標籤失敗
@@ -378,6 +379,7 @@ failedLoadProfile	載入個人資料失敗
 failedLoadPulls	載入拉取請求失敗
 failedLoadReleases	載入發行版失敗
 failedLoadRepos	載入倉庫失敗
+failedLoadResults	載入搜尋結果失敗
 failedLoadSecurity	載入安全概覽失敗
 failedLoadStargazers	載入星標使用者失敗
 failedLoadStarredRepos	載入星標倉庫失敗
@@ -400,6 +402,67 @@ fallbackFontDesc	用於中文 / CJK 以及主字型缺失的字形
 fallbackFontLabel	備用字型
 fallbackFontRequiresAndroid10	需要 Android 10 或更高版本
 featureRepoInsightsNotice	詳細的貢獻者與提交圖表需要 GitHub；語言分佈顯示在下方。
+feedCategoryMostPopular	最受歡迎
+feedCategoryNewReleases	新發佈
+feedCategoryTrending	熱門
+feedCommunitySignal	zqa1 · 7301
+feedGithubOptions	GitHub 搜尋選項
+feedIncludeArchived	包含已封存
+feedKomiCategory	Komi 分類
+feedKomiPlatform	平台
+feedMaxStars	最多星標
+feedMinStars	最少星標
+feedPeriodDay	天
+feedPeriodMonth	個月
+feedPeriodWeek	週
+feedPlatformAll	全部
+feedPlatformAndroid	Android
+feedPlatformLinux	Linux
+feedPlatformMacos	macOS
+feedPlatformWindows	Windows
+feedRangeDaily	每日
+feedRangeMonthly	每月
+feedRangeWeekly	每週
+feedSectionFeatured	精選
+feedSectionTrending	熱門
+feedSignalHackerNews	Hacker News
+feedSignalLobsters	Lobsters
+feedSignalNpm	npm
+feedSignalReddit	Reddit
+feedSortForks	Fork
+feedSortStars	星標
+feedSortUpdated	最近更新
+feedSourceApply	套用
+feedSourceChange	更換
+feedSourceCustomUrl	自訂基礎網址
+feedSourceCustomUrlHint	留空使用預設網址。
+feedSourceCustomUrlInvalid	必須以 https:// 開頭
+feedSourceDescGithubEvents	你關注的帳號動態。
+feedSourceDescGithubSearch	可設定星標、語言與時間範圍的 GitHub 搜尋。
+feedSourceDescGithubTrendingApi	自託管 GitHub Trending API（需要自訂網址）。
+feedSourceDescHnShowhn	連結到 GitHub 倉庫的 Hacker News Show HN 貼文。
+feedSourceDescKomiDiscover	每日輪換的發現推薦。
+feedSourceDescKomiTopCharts	可按分類與平台篩選的倉庫榜單。
+feedSourceDescLobsters	連結到 GitHub 倉庫的 Lobsters 內容。
+feedSourceDescNpmRegistry	對應到 GitHub 倉庫的 npm 套件搜尋。
+feedSourceDescOssInsight	按 OSS Insight 熱度排名的趨勢倉庫。
+feedSourceDescRedditTop	連結到 GitHub 倉庫的 Reddit 每週熱門貼文（需要自訂網址）。
+feedSourceGithubEvents	GitHub 動態
+feedSourceGithubSearch	GitHub 搜尋
+feedSourceGithubTrendingApi	GitHub Trending API
+feedSourceHnShowhn	Hacker News Show HN
+feedSourceKomiDiscover	Komi 發現
+feedSourceKomiTopCharts	Komi 熱門榜單
+feedSourceLobsters	Lobsters
+feedSourceNotConfigured	未設定 — 請設定自訂網址
+feedSourceNpmRegistry	npm Registry
+feedSourceOssInsight	OSS Insight
+feedSourceRedditTop	Reddit 熱門
+feedSourceReset	重設
+feedSourcesIntro	為每個發現頁籤選擇資料來源。需要自訂網址的來源在填寫前為空。
+feedSourcesSubtitle	選擇熱門與精選來源
+feedSourcesTitle	探索來源
+feedStarDelta	過去zqa1新增 7301 星標
 feedTabFollowing	關注中
 feedTabMyActivity	我的動態
 fetchingIssuesAndPrs	正在獲取你的 Issue 與 PR...
@@ -627,6 +690,8 @@ markAllReadFailed	失敗
 markDoneAction	標為完成
 markdownSupportedHint	支援 Markdown
 markedDone	已標為完成
+meQuickAccess	快速入口
+meViewAll	查看全部
 mergeCommitLabel	建立合併提交
 mergeCommitShortLabel	合併
 mergeConfirmQuestionInto	確定要在 zqa1 上執行zqb2嗎？
@@ -655,11 +720,10 @@ milestoneTitleLabel	標題
 milestoneUpdatedMessage	已更新里程碑 zqa1
 missingGistScopeNotice	當前登入令牌缺少 'gist' 權限範圍。請在設定中退出登入並重新登入，以建立、編輯、加星標或檢視私密 Gist。
 monospaceCodeHint	等寬程式碼
-navHome	首頁
+navDiscover	發現
 navInbox	收件箱
-navIssues	Issue
+navMe	我的
 navRepos	倉庫
-navSettings	設定
 newAction	新建
 noFileDiffs	此拉取請求沒有檔案差異。
 noFollowersYet	暫無關注者。
@@ -672,6 +736,7 @@ noIssuesOrPrsTitleClosed	沒有已關閉的 Issue 或 PR
 noIssuesOrPrsTitleOpen	沒有開啟的 Issue 或 PR
 noIssuesPresetAssigned	指派給我的
 noIssuesPresetCreated	我建立的
+noIssuesPresetInvolved	我參與的
 noIssuesPresetMentioned	提及我的
 noIssuesPresetReviewRequested	審查請求
 noMatchingPullFiles	沒有符合篩選條件的檔案。
@@ -750,6 +815,7 @@ prConvertedToDraftMessage	已將 PR 轉為草稿
 prMarkedReadyMessage	已將 PR 標記為可審查
 presetAssigned	指派給我的
 presetCreated	我建立的
+presetInvolved	我參與的
 presetMentioned	提及我的
 presetReviews	審查請求
 previewMode	預覽
@@ -845,6 +911,12 @@ repoDetailTabSecurity	安全
 repoDraftPrToggle	建立為草稿 PR
 repoEditFile	編輯檔案
 repoEvenWithUpstream	與 zqa1 一致（zqb2 上沒有 Fork 獨有的提交）
+repoFilterAll	全部
+repoFilterForks	Fork
+repoFilterMember	成員
+repoFilterOwner	擁有者
+repoFilterPrivate	私有
+repoFilterPublic	公開
 repoForkFailed	Fork 失敗
 repoForkLabel	Fork 倉庫
 repoForkOnlyCommits	僅 Fork (7301)
@@ -897,9 +969,12 @@ repoRefreshLabels	重新整理標籤
 repoRefreshMilestones	重新整理里程碑
 repoRefreshPulls	重新整理拉取請求
 repoSearchFailed	倉庫搜尋失敗
+repoSortCreated	建立時間
+repoSortName	名稱
+repoSortPushed	推送時間
+repoSortUpdated	最近更新
 repoStarredMessage	已給 zqa1 加星標
 repoSwitchBranchOrTag	切換分支或標籤
-repoTabExplore	探索
 repoTabMine	我的倉庫
 repoTabStarred	已星標
 repoUnpinAction	取消固定

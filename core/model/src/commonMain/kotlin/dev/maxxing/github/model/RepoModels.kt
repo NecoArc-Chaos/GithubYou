@@ -38,6 +38,24 @@ data class RepoSummary(
 )
 
 @Serializable
+enum class RepoListFilter {
+    ALL,
+    OWNER,
+    MEMBER,
+    PUBLIC,
+    PRIVATE,
+    FORKS
+}
+
+@Serializable
+enum class RepoListSort(val apiValue: String, val ascending: Boolean = false) {
+    UPDATED("updated"),
+    CREATED("created"),
+    PUSHED("pushed"),
+    NAME("full_name", ascending = true)
+}
+
+@Serializable
 data class RepoPage(
     val items: List<RepoSummary>,
     val nextCursor: String? = null,

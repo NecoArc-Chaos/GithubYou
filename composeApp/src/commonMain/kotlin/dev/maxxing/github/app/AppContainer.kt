@@ -16,6 +16,7 @@ import dev.maxxing.github.model.NotificationSubjectType
 import dev.maxxing.github.model.NotificationThread
 import dev.maxxing.github.model.ProviderType
 import dev.maxxing.github.model.ViewerProfile
+import dev.maxxing.github.network.FeedSourceService
 import dev.maxxing.github.network.GitHubRepository
 import dev.maxxing.github.network.NotificationCheckResult
 import dev.maxxing.github.network.NotificationMonitor
@@ -76,6 +77,11 @@ class AppContainer(
     val repository: GitHubRepository = GitHubRepository(
         sessionManager = sessionManager,
         diskCache = createDefaultPersistentCacheStore()
+    ),
+    val feedSourceService: FeedSourceService = FeedSourceService(
+        githubSearch = { query, sort, forceFresh ->
+            repository.searchFeedRepositories(query, sort, forceRefresh = forceFresh)
+        }
     ),
     val notificationMonitor: NotificationMonitor = NotificationMonitor(sessionManager, repository) {
         !PlatformNotifier.areOsNotificationsBlocked()

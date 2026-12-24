@@ -71,25 +71,25 @@ import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.composables.icons.lucide.ShieldAlert
+import com.composables.icons.lucide.Compass
 import com.composables.icons.lucide.FolderGit2
-import com.composables.icons.lucide.GitPullRequest
-import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Inbox
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.User
 import dev.maxxing.github.app.fonts.ProvideAppTypographyFont
 import dev.maxxing.github.app.notifications.PlatformNotifier
 import dev.maxxing.github.app.ui.AppUpdateBottomSheet
+import dev.maxxing.github.app.ui.DiscoverScreen
 import dev.maxxing.github.app.ui.GistsScreen
-import dev.maxxing.github.app.ui.HomeScreen
+import dev.maxxing.github.app.ui.GlobalSearchScreen
 import dev.maxxing.github.app.ui.IssuePullDetailPane
 import dev.maxxing.github.app.ui.IssuesPullsScreen
 import dev.maxxing.github.app.ui.LocalExpressiveUiEnabled
 import dev.maxxing.github.app.ui.ManageAccountsDialog
 import dev.maxxing.github.app.ui.NotificationsScreen
 import dev.maxxing.github.app.ui.RepoDetailScreen
+import dev.maxxing.github.app.ui.MeScreen
 import dev.maxxing.github.app.ui.ReposScreen
-import dev.maxxing.github.app.ui.SettingsScreen
 import dev.maxxing.github.app.ui.SignInScreen
 import dev.maxxing.github.app.ui.UserProfileScreen
 import dev.maxxing.github.auth.openUrlInBrowser
@@ -120,18 +120,16 @@ private enum class AppDestination(
     val shell: ShellDestination,
     val icon: ImageVector
 ) {
-    HOME(ShellDestination.HOME, Lucide.House),
-    INBOX(ShellDestination.INBOX, Lucide.Inbox),
-    ISSUES_PRS(ShellDestination.ISSUES_PRS, Lucide.GitPullRequest),
+    DISCOVER(ShellDestination.DISCOVER, Lucide.Compass),
     REPOS(ShellDestination.REPOS, Lucide.FolderGit2),
-    SETTINGS(ShellDestination.SETTINGS, Lucide.Settings);
+    INBOX(ShellDestination.INBOX, Lucide.Inbox),
+    ME(ShellDestination.ME, Lucide.User);
 
     fun label(strings: AppStrings): String = when (this) {
-        HOME -> strings.navHome
-        INBOX -> strings.navInbox
-        ISSUES_PRS -> strings.navIssues
+        DISCOVER -> strings.navDiscover
         REPOS -> strings.navRepos
-        SETTINGS -> strings.navSettings
+        INBOX -> strings.navInbox
+        ME -> strings.navMe
     }
 }
 
@@ -423,7 +421,7 @@ private fun MainAuthenticatedShell(
     val resolvedActiveId = activeAccountId ?: activeSession?.resolvedAccountId()
 
     var navState by rememberSaveable(stateSaver = ShellNavStateSaver) { mutableStateOf(ShellNavState()) }
-    var visitedDestinations by remember { mutableStateOf(setOf(ShellDestination.HOME, navState.currentDestination)) }
+    var visitedDestinations by remember { mutableStateOf(setOf(ShellDestination.DISCOVER, navState.currentDestination)) }
     var tabResetEpochs by remember { mutableStateOf(emptyMap<ShellDestination, Int>()) }
     var notificationDeepLinkTarget by remember { mutableStateOf<IssuePullTarget?>(null) }
     var showManageAccounts by remember { mutableStateOf(false) }
@@ -435,10 +433,10 @@ private fun MainAuthenticatedShell(
     var lastAnimatedDestination by remember { mutableStateOf(navState.currentDestination) }
     val tabEnterProgress = remember { Animatable(1f) }
     val isPendingTabEnter = expressiveUiEnabled &&
-        navState.currentDestination != ShellDestination.HOME &&
+        navState.currentDestination != ShellDestination.DISCOVER &&
         lastAnimatedDestination != navState.currentDestination
     LaunchedEffect(navState.currentDestination, expressiveUiEnabled) {
-        if (expressiveUiEnabled && navState.currentDestination != ShellDestination.HOME) {
+        if (expressiveUiEnabled && navState.currentDestination != ShellDestination.DISCOVER) {
             tabEnterProgress.snapTo(0f)
             lastAnimatedDestination = navState.currentDestination
             tabEnterProgress.animateTo(
@@ -469,7 +467,7 @@ private fun MainAuthenticatedShell(
     }
 
     LaunchedEffect(navState.currentDestination, navState.hasOverlay, resolvedActiveId) {
-        if (exitingTab != null && (navState.currentDestination != ShellDestination.HOME || navState.hasOverlay)) {
+        if (exitingTab != null && (navState.currentDestination != ShellDestination.DISCOVER || navState.hasOverlay)) {
             exitingTab = null
         }
     }
@@ -486,7 +484,7 @@ private fun MainAuthenticatedShell(
                 overlayIssue = null,
                 overlayGistsUser = null
             )
-            visitedDestinations = setOf(ShellDestination.HOME, navState.currentDestination)
+            visitedDestinations = setOf(ShellDestination.DISCOVER, navState.currentDestination)
         }
     }
 
@@ -597,7 +595,7 @@ private fun MainAuthenticatedShell(
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                val isHomeTab = navState.currentDestination == ShellDestination.HOME
+                val isHomeTab = navState.currentDestination == ShellDestination.DISCOVER
                 lateinit var tabBackState: MaxxingPredictiveBackState
                 tabBackState = rememberMaxxingPredictiveBackState(
                     enabled = !navState.hasOverlay &&
@@ -605,18 +603,18 @@ private fun MainAuthenticatedShell(
                         navState.settingsSection == null,
                     onBack = {
                         val outgoing = navState.currentDestination
-                        if (outgoing != ShellDestination.HOME) {
+                        if (outgoing != ShellDestination.DISCOVER) {
                             exitingTabVisual = tabBackState.visual
                             exitingTabTouchYDeltaPx = tabBackState.touchYDeltaPx
                             exitingTabWasTransforming = tabBackState.isTransforming
                             exitingTab = outgoing
                         }
-                        navState = navState.popBackOrReturnHome()
+                        navState = navState.popBackOrReturnRoot()
                     }
                 )
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    val renderedDestinations = visitedDestinations + ShellDestination.HOME + navState.currentDestination + listOfNotNull(exitingTab)
+                    val renderedDestinations = visitedDestinations + ShellDestination.DISCOVER + navState.currentDestination + listOfNotNull(exitingTab)
                     if (renderedDestinations.size > 1) {
                         Box(
                             modifier = Modifier
@@ -649,7 +647,7 @@ private fun MainAuthenticatedShell(
                     renderedDestinations.forEach { dest ->
                         val isCurrentTab = dest == navState.currentDestination
                         val isExitingTab = exitingTab == dest && !isCurrentTab
-                        val isHomeCandidate = !isHomeTab && dest == ShellDestination.HOME
+                        val isHomeCandidate = !isHomeTab && dest == ShellDestination.DISCOVER
                         val isTabActive = isCurrentTab && !navState.hasOverlay
                         val tabZ = when {
                             isExitingTab -> 1.5f
@@ -740,26 +738,50 @@ private fun MainAuthenticatedShell(
                             key(dest, resolvedActiveId ?: "_", tabResetEpochs[dest] ?: 0) {
                                 val navigateBackToHome: () -> Unit = {
                                     val outgoing = navState.currentDestination
-                                    if (outgoing != ShellDestination.HOME) {
+                                    if (outgoing != ShellDestination.DISCOVER) {
                                         exitingTabVisual = PredictiveBackVisualState()
                                         exitingTabTouchYDeltaPx = 0f
                                         exitingTabWasTransforming = false
                                         exitingTab = outgoing
                                     }
-                                    navState = navState.popBackOrReturnHome()
+                                    navState = navState.popBackOrReturnRoot()
                                 }
                                 when (dest) {
-                                    ShellDestination.HOME -> HomeScreen(
+                                    ShellDestination.DISCOVER -> DiscoverScreen(
                                         container = container,
-                                        unreadCount = unreadCount,
                                         isTabActive = isTabActive,
-                                        onNavigateInbox = { navState = navState.selectBottomDestination(ShellDestination.INBOX) },
-                                        onNavigateIssuesPrs = { navState = navState.selectBottomDestination(ShellDestination.ISSUES_PRS) },
                                         onNavigateRepos = { navState = navState.selectBottomDestination(ShellDestination.REPOS) },
-                                        onNavigateSettings = { navState = navState.selectBottomDestination(ShellDestination.SETTINGS) },
-                                        onOpenGists = { navState = navState.copy(overlayGistsUser = "") },
+                                        onNavigateInbox = { navState = navState.selectBottomDestination(ShellDestination.INBOX) },
+                                        onNavigateMe = { navState = navState.selectBottomDestination(ShellDestination.ME) },
+                                        onOpenSearch = { navState = navState.openSearch() },
+                                        onOpenFeedSources = { navState = navState.openSettingsSection(SettingsSection.FEEDS) },
+                                        onOpenRepo = { owner, name ->
+                                            val cleanOwner = owner.trim()
+                                            val cleanName = name.trim()
+                                            if (cleanOwner.isNotEmpty() && cleanName.isNotEmpty()) {
+                                                navState = navState.openRepo(
+                                                    RepoSummary(
+                                                        id = "discover_${cleanOwner}_${cleanName}",
+                                                        name = cleanName,
+                                                        owner = cleanOwner,
+                                                        fullName = "$cleanOwner/$cleanName"
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        onOpenIssueOrPull = { navState = navState.copy(overlayIssue = it) },
                                         onOpenUser = openUserProfile,
                                         onOpenBranch = openBranch,
+                                        accountSwitcherPill = accountSwitcherPill,
+                                        onMessage = showMessage
+                                    )
+                                    ShellDestination.REPOS -> ReposScreen(
+                                        container = container,
+                                        isTabActive = isTabActive,
+                                        onBack = navigateBackToHome,
+                                        onOpenUser = openUserProfile,
+                                        onOpenBranch = openBranch,
+                                        onOpenSearch = { navState = navState.openSearch() },
                                         accountSwitcherPill = accountSwitcherPill,
                                         onMessage = showMessage
                                     )
@@ -776,24 +798,7 @@ private fun MainAuthenticatedShell(
                                         accountSwitcherPill = accountSwitcherPill,
                                         onMessage = showMessage
                                     )
-                                    ShellDestination.ISSUES_PRS -> IssuesPullsScreen(
-                                        container = container,
-                                        isTabActive = isTabActive,
-                                        onBack = navigateBackToHome,
-                                        onOpenBranch = openBranch,
-                                        accountSwitcherPill = accountSwitcherPill,
-                                        onMessage = showMessage
-                                    )
-                                    ShellDestination.REPOS -> ReposScreen(
-                                        container = container,
-                                        isTabActive = isTabActive,
-                                        onBack = navigateBackToHome,
-                                        onOpenUser = openUserProfile,
-                                        onOpenBranch = openBranch,
-                                        accountSwitcherPill = accountSwitcherPill,
-                                        onMessage = showMessage
-                                    )
-                                    ShellDestination.SETTINGS -> SettingsScreen(
+                                    ShellDestination.ME -> MeScreen(
                                         container = container,
                                         activeSection = navState.settingsSection,
                                         isTabActive = isTabActive,
@@ -808,7 +813,10 @@ private fun MainAuthenticatedShell(
                                         onOpenUser = openUserProfile,
                                         onSwitchAccount = onSwitchAccount,
                                         onOpenManageAccounts = onOpenManageAccounts,
-                                        onSignedOut = { navState = navState.selectBottomDestination(ShellDestination.HOME) },
+                                        onOpenIssueOrPull = { navState = navState.copy(overlayIssue = it) },
+                                        onOpenAllIssues = { preset -> navState = navState.openAllIssues(preset) },
+                                        onOpenGists = { navState = navState.copy(overlayGistsUser = "") },
+                                        onSignedOut = { navState = navState.selectBottomDestination(ShellDestination.DISCOVER) },
                                         onMessage = showMessage
                                     )
                                 }
@@ -858,11 +866,13 @@ private fun MainAuthenticatedShell(
                 val hasRepoOverlay = navState.activeRepo != null
                 val hasIssueOverlay = navState.overlayIssue != null
                 val hasGistsOverlay = navState.overlayGistsUser != null
+                val hasIssuesListOverlay = navState.overlayIssues
+                val hasSearchOverlay = navState.showSearch
 
                 MaxxingPredictiveStackHost(
                     stack = navState.profileBackStack,
                     onBack = { navState = navState.copy(profileBackStack = navState.profileBackStack.dropLast(1)) },
-                    backEnabled = !hasRepoOverlay && !hasIssueOverlay && !hasGistsOverlay,
+                    backEnabled = !hasRepoOverlay && !hasIssueOverlay && !hasGistsOverlay && !hasIssuesListOverlay && !hasSearchOverlay,
                     contentKey = { it }
                 ) { login, _ ->
                     UserProfileScreen(
@@ -888,14 +898,14 @@ private fun MainAuthenticatedShell(
                 MaxxingPredictiveStackHost(
                     stack = overlayRepoStack,
                     onBack = { navState = navState.popRepo() },
-                    backEnabled = !hasIssueOverlay && !hasGistsOverlay,
+                    backEnabled = !hasIssueOverlay && !hasGistsOverlay && !hasIssuesListOverlay && !hasSearchOverlay,
                     contentKey = { (repo, branch) -> "${repo.fullName}@${branch.orEmpty()}" }
                 ) { (repo, initialBranch), isTop ->
                     RepoDetailScreen(
                         repo = repo,
                         container = container,
                         initialBranch = initialBranch,
-                        backEnabled = isTop && !hasIssueOverlay && !hasGistsOverlay,
+                        backEnabled = isTop && !hasIssueOverlay && !hasGistsOverlay && !hasIssuesListOverlay && !hasSearchOverlay,
                         onBack = { navState = navState.popRepo() },
                         onOpenIssueOrPull = { navState = navState.copy(overlayIssue = it) },
                         onOpenRepo = { navState = navState.openRepo(it) },
@@ -907,7 +917,7 @@ private fun MainAuthenticatedShell(
                 MaxxingPredictiveOverlayHost(
                     target = navState.overlayIssue,
                     onBack = { navState = navState.copy(overlayIssue = null) },
-                    backEnabled = !hasGistsOverlay
+                    backEnabled = !hasGistsOverlay && !hasIssuesListOverlay && !hasSearchOverlay
                 ) { target ->
                     IssuePullDetailPane(
                         target = target,
@@ -922,13 +932,59 @@ private fun MainAuthenticatedShell(
                 MaxxingPredictiveOverlayHost(
                     target = navState.overlayGistsUser,
                     onBack = { navState = navState.copy(overlayGistsUser = null) },
-                    backEnabled = true,
+                    backEnabled = !hasIssuesListOverlay && !hasSearchOverlay,
                     contentKey = { it }
                 ) { targetUser ->
                     GistsScreen(
                         container = container,
                         userLogin = targetUser.takeIf { it.isNotBlank() },
                         onBack = { navState = navState.copy(overlayGistsUser = null) },
+                        onMessage = showMessage
+                    )
+                }
+
+                MaxxingPredictiveOverlayHost(
+                    target = navState.overlayIssues,
+                    onBack = { navState = navState.closeAllIssues() },
+                    backEnabled = !hasSearchOverlay
+                ) { _ ->
+                    IssuesPullsScreen(
+                        container = container,
+                        initialPreset = navState.issuesPreset,
+                        isTabActive = true,
+                        onBack = { navState = navState.closeAllIssues() },
+                        onOpenBranch = openBranch,
+                        accountSwitcherPill = accountSwitcherPill,
+                        onMessage = showMessage
+                    )
+                }
+
+                MaxxingPredictiveOverlayHost(
+                    target = navState.showSearch,
+                    onBack = { navState = navState.closeSearch() },
+                    backEnabled = true
+                ) { _ ->
+                    GlobalSearchScreen(
+                        container = container,
+                        onBack = { navState = navState.closeSearch() },
+                        onOpenRepo = { owner, name ->
+                            val cleanOwner = owner.trim()
+                            val cleanName = name.trim()
+                            if (cleanOwner.isNotEmpty() && cleanName.isNotEmpty()) {
+                                navState = navState.openRepo(
+                                    RepoSummary(
+                                        id = "search_${cleanOwner}_${cleanName}",
+                                        name = cleanName,
+                                        owner = cleanOwner,
+                                        fullName = "$cleanOwner/$cleanName"
+                                    )
+                                )
+                            }
+                        },
+                        onOpenIssueOrPull = { target ->
+                            navState = navState.copy(overlayIssue = target, showSearch = false)
+                        },
+                        onOpenUser = openUserProfile,
                         onMessage = showMessage
                     )
                 }
@@ -1004,7 +1060,7 @@ private fun MainAuthenticatedShell(
                         .onSuccess { remainingActive ->
                             if (remainingActive == null) {
                                 showManageAccounts = false
-                                navState = navState.selectBottomDestination(ShellDestination.HOME)
+                                navState = navState.selectBottomDestination(ShellDestination.DISCOVER)
                             }
                         }
                         .onFailure {

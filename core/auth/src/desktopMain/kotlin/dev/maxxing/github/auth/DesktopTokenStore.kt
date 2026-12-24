@@ -1,6 +1,7 @@
 package dev.maxxing.github.auth
 
 import dev.maxxing.github.model.AuthSession
+import dev.maxxing.github.model.FeedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -37,6 +38,7 @@ internal class LinuxDesktopTokenStore(
     private val notifPrefsFile: File by lazy { File(dataDir, "notif_prefs.json") }
     private val updatePrefsFile: File by lazy { File(dataDir, "update_prefs.json") }
     private val experimentalPrefsFile: File by lazy { File(dataDir, "experimental_prefs.json") }
+    private val feedPrefsFile: File by lazy { File(dataDir, "feed_prefs.json") }
     private val seenNotifsFile: File by lazy { File(dataDir, "seen_notifs.json") }
     private val pinnedReposFile: File by lazy { File(dataDir, "pinned_repos.json") }
 
@@ -163,6 +165,17 @@ internal class LinuxDesktopTokenStore(
         if (!experimentalPrefsFile.exists()) return@withContext ExperimentalPreferences()
         runCatching { json.decodeFromString<ExperimentalPreferences>(experimentalPrefsFile.readText()) }
             .getOrDefault(ExperimentalPreferences())
+    }
+
+    override suspend fun saveFeedPreferences(prefs: FeedPreferences) = withContext(Dispatchers.IO) {
+        feedPrefsFile.writeText(json.encodeToString(prefs))
+    }
+
+    override suspend fun loadFeedPreferences(): FeedPreferences = withContext(Dispatchers.IO) {
+        if (!feedPrefsFile.exists()) return@withContext FeedPreferences()
+        runCatching { json.decodeFromString<FeedPreferences>(feedPrefsFile.readText()) }
+            .getOrDefault(FeedPreferences())
+            .normalized()
     }
 
     override suspend fun saveSeenNotificationMarkers(markers: Map<String, String>) = withContext(Dispatchers.IO) {

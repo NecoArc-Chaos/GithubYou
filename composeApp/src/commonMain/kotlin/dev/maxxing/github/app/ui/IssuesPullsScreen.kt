@@ -98,6 +98,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun IssuesPullsScreen(
     container: AppContainer,
+    initialPreset: IssueFilterPreset = IssueFilterPreset.CREATED,
     isTabActive: Boolean = true,
     onBack: () -> Unit = {},
     onOpenBranch: ((owner: String, repo: String, branch: String) -> Unit)? = null,
@@ -116,7 +117,7 @@ fun IssuesPullsScreen(
     val issueStateRevision by container.repository.issueStateRevision.collectAsState()
     val login = profile?.login ?: session?.userLogin ?: ""
 
-    var preset by remember { mutableStateOf(IssueFilterPreset.CREATED) }
+    var preset by remember(initialPreset) { mutableStateOf(initialPreset) }
     var stateFilter by remember { mutableStateOf(IssueStateFilter.OPEN) }
     var filterDrawerExpanded by remember { mutableStateOf(false) }
     var items by remember {

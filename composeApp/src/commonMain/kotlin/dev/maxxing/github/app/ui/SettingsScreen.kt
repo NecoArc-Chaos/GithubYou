@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +74,7 @@ import com.composables.icons.lucide.BellOff
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Compass
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.ExternalLink
@@ -91,6 +93,7 @@ import com.composables.icons.lucide.Type
 import com.composables.icons.lucide.Users
 import dev.maxxing.github.app.AppContainer
 import dev.maxxing.github.app.AppUpdateCheckState
+import dev.maxxing.github.app.IssuePullTarget
 import dev.maxxing.github.app.MaxxingBuildConfig
 import dev.maxxing.github.app.PlatformCapabilities
 import dev.maxxing.github.app.SettingsSection
@@ -114,8 +117,13 @@ import dev.maxxing.github.auth.openUrlInBrowser
 import dev.maxxing.github.model.AppBranding
 import dev.maxxing.github.model.AppLanguage
 import dev.maxxing.github.model.AuthSession
+import dev.maxxing.github.model.ContributionCalendar
+import dev.maxxing.github.model.FeedPreferences
 import dev.maxxing.github.model.FontSelection
 import dev.maxxing.github.model.FontSourceKind
+import dev.maxxing.github.model.IssueFilterPreset
+import dev.maxxing.github.model.IssueOrPullSummary
+import dev.maxxing.github.model.IssueStateFilter
 import dev.maxxing.github.model.RateLimitInfo
 import dev.maxxing.github.model.ViewerProfile
 import dev.maxxing.github.ui.components.MaxxingColorPickerDialog
@@ -165,7 +173,7 @@ internal data class SettingsCategoryItem(
 )
 
 @Composable
-fun SettingsScreen(
+fun MeScreen(
     container: AppContainer,
     activeSection: SettingsSection? = null,
     isTabActive: Boolean = true,
@@ -174,6 +182,9 @@ fun SettingsScreen(
     onOpenUser: (String) -> Unit = {},
     onSwitchAccount: (String) -> Unit = {},
     onOpenManageAccounts: () -> Unit = {},
+    onOpenIssueOrPull: (IssuePullTarget) -> Unit = {},
+    onOpenAllIssues: (IssueFilterPreset) -> Unit = {},
+    onOpenGists: () -> Unit = {},
     onSignedOut: () -> Unit,
     onMessage: (String) -> Unit
 ) {
@@ -187,6 +198,8 @@ fun SettingsScreen(
     val experimentalPrefs by container.sessionManager.experimentalPreferences.collectAsState()
     val updateCheckState by container.updateCheckState.collectAsState()
     val savedClientId by container.sessionManager.clientId.collectAsState()
+    val feedPrefs by container.sessionManager.feedPreferences.collectAsState()
+    val login = profile?.login ?: session?.userLogin.orEmpty()
 
     var clientIdField by remember(savedClientId) { mutableStateOf(savedClientId) }
     var showCustomColorPicker by remember { mutableStateOf(false) }
@@ -198,6 +211,73 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val strings = appStrings()
+
+    var contributionCalendar by remember(login) {
+        mutableStateOf(
+            if (login.isNotBlank()) container.repository.peekContributionCalendar(login) else null
+        )
+    }
+    var workbenchPreset by remember { mutableStateOf(IssueFilterPreset.ASSIGNED) }
+    var workbenchItems by remember { mutableStateOf<List<IssueOrPullSummary>>(emptyList()) }
+    var workbenchLoading by remember { mutableStateOf(false) }
+    var workbenchError by remember { mutableStateOf<String?>(null) }
+    var workbenchRequestSeq by remember { mutableStateOf(0) }
+    var workbenchLoadedPreset by remember { mutableStateOf<IssueFilterPreset?>(null) }
+
+    fun loadWorkbench(preset: IssueFilterPreset, forceRefresh: Boolean) {
+        val seq = ++workbenchRequestSeq
+        if (login.isBlank()) {
+            workbenchItems = emptyList()
+            workbenchLoading = false
+            workbenchError = null
+            workbenchLoadedPreset = null
+            return
+        }
+        val cached = container.repository.peekMyIssuesAndPulls(preset, login, IssueStateFilter.OPEN)
+        if (cached != null) {
+            workbenchItems = cached
+            workbenchLoading = false
+        } else {
+            // Switching to an uncached preset must not keep showing the previous preset's rows.
+            workbenchItems = if (workbenchLoadedPreset == preset) workbenchItems else emptyList()
+            workbenchLoading = true
+        }
+        workbenchLoadedPreset = preset
+        workbenchError = null
+        scope.launch {
+            container.repository.getMyIssuesAndPulls(
+                preset = preset,
+                viewerLogin = login,
+                stateFilter = IssueStateFilter.OPEN,
+                forceRefresh = forceRefresh
+            ).onSuccess {
+                if (seq == workbenchRequestSeq && workbenchPreset == preset) {
+                    workbenchItems = it
+                    workbenchLoading = false
+                }
+            }.onFailure {
+                if (seq == workbenchRequestSeq && workbenchPreset == preset) {
+                    workbenchError = strings.errorMessage(it, strings.failedLoadIssuesAndPrs)
+                    workbenchLoading = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isTabActive, login, workbenchPreset) {
+        if (isTabActive && login.isNotBlank()) {
+            loadWorkbench(workbenchPreset, forceRefresh = false)
+        }
+    }
+
+    LaunchedEffect(isTabActive, login) {
+        if (isTabActive && login.isNotBlank()) {
+            scope.launch {
+                container.repository.getContributionCalendar(login, forceRefresh = false)
+                    .onSuccess { contributionCalendar = it }
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -217,6 +297,7 @@ fun SettingsScreen(
         osNotificationsBlocked,
         linkHandlingState,
         updateCheckState,
+        feedPrefs,
         strings
     ) {
         buildSettingsCategoryItems(
@@ -226,7 +307,8 @@ fun SettingsScreen(
             osNotificationsBlocked = osNotificationsBlocked,
             linkHandlingState = linkHandlingState,
             strings = strings,
-            updateCheckState = updateCheckState
+            updateCheckState = updateCheckState,
+            feedPreferences = feedPrefs
         )
     }
 
@@ -252,7 +334,42 @@ fun SettingsScreen(
             categoryItems = categoryItems,
             onOpenUser = onOpenUser,
             onOpenManageAccounts = onOpenManageAccounts,
-            onSelectSection = { section -> onSelectSection(section) }
+            onSelectSection = { section -> onSelectSection(section) },
+            header = {
+                MeProfileHeaderCard(
+                    profile = profile,
+                    login = login,
+                    onOpenUser = { if (login.isNotBlank()) onOpenUser(login) }
+                )
+                contributionCalendar?.let { calendar ->
+                    ContributionHeatmapCard(calendar = calendar)
+                }
+                MeQuickAccessCard(
+                    showGists = container.repository.activeCapabilities().supportsGists,
+                    onOpenGists = onOpenGists,
+                    onOpenFeedSources = { onSelectSection(SettingsSection.FEEDS) }
+                )
+                MeWorkbenchCard(
+                    preset = workbenchPreset,
+                    items = workbenchItems,
+                    isLoading = workbenchLoading,
+                    errorMsg = workbenchError,
+                    onSelectPreset = { workbenchPreset = it },
+                    onRetry = { loadWorkbench(workbenchPreset, forceRefresh = true) },
+                    onOpenItem = { item ->
+                        onOpenIssueOrPull(
+                            IssuePullTarget(
+                                owner = item.repoOwner,
+                                repo = item.repoName,
+                                number = item.number,
+                                hintTitle = item.title,
+                                kindHint = item.kind
+                            )
+                        )
+                    },
+                    onOpenAll = { preset -> onOpenAllIssues(preset) }
+                )
+            }
         )
 
         MaxxingPredictiveOverlayHost(
@@ -314,6 +431,16 @@ fun SettingsScreen(
                     onUpdateExperimentalPrefs = { updated ->
                         scope.launch {
                             container.sessionManager.updateExperimentalPreferences(updated)
+                        }
+                    }
+                )
+
+                SettingsSection.FEEDS -> FeedSourcesSettingsPage(
+                    preferences = feedPrefs,
+                    onBack = { onSelectSection(null) },
+                    onUpdate = { updated ->
+                        scope.launch {
+                            container.sessionManager.updateFeedPreferences(updated)
                         }
                     }
                 )
@@ -486,7 +613,8 @@ private fun SettingsHubContent(
     categoryItems: List<SettingsCategoryItem>,
     onOpenUser: (String) -> Unit,
     onOpenManageAccounts: () -> Unit,
-    onSelectSection: (SettingsSection) -> Unit
+    onSelectSection: (SettingsSection) -> Unit,
+    header: @Composable () -> Unit = {}
 ) {
     val strings = appStrings()
 
@@ -503,9 +631,11 @@ private fun SettingsHubContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = strings.navSettings,
+                text = strings.navMe,
                 style = MaterialTheme.typography.headlineMedium
             )
+
+            header()
 
             ElevatedCard(
                 shape = MaterialTheme.shapes.large,
@@ -1735,7 +1865,8 @@ internal fun buildSettingsCategoryItems(
     versionName: String = MaxxingBuildConfig.APP_VERSION_NAME,
     commitSha: String = MaxxingBuildConfig.APP_COMMIT_SHA,
     updateCheckState: AppUpdateCheckState = AppUpdateCheckState.Idle,
-    experimentalPrefs: ExperimentalPreferences = ExperimentalPreferences()
+    experimentalPrefs: ExperimentalPreferences = ExperimentalPreferences(),
+    feedPreferences: FeedPreferences = FeedPreferences()
 ): List<SettingsCategoryItem> = listOf(
     SettingsCategoryItem(
         section = SettingsSection.APPEARANCE,
@@ -1772,6 +1903,12 @@ internal fun buildSettingsCategoryItems(
         title = strings.settingsCategoryGeneral,
         subtitle = formatGeneralSummary(themePrefs.language, linkHandlingState, strings),
         icon = Lucide.SlidersHorizontal
+    ),
+    SettingsCategoryItem(
+        section = SettingsSection.FEEDS,
+        title = strings.feedSourcesTitle,
+        subtitle = strings.feedSourcesSubtitle,
+        icon = Lucide.Compass
     ),
     SettingsCategoryItem(
         section = SettingsSection.EXPERIMENTAL,

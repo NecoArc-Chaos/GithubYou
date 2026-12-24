@@ -51,11 +51,8 @@ failedLoadDetails,,Failed to load details,詳細の読み込みに失敗しま�
 openDetails,,Open details,詳細を開く,打开详情,開啟詳情
 # App startup & navigation
 startingApp,String,Starting {0}...,{0} を起動中...,正在启动 {0}...,正在啟動 {0}...
-navHome,,Home,ホーム,首页,首頁
 navInbox,,Inbox,受信箱,收件箱,收件箱
-navIssues,,Issues,Issue,Issue,Issue
 navRepos,,Repos,リポジトリ,仓库,倉庫
-navSettings,,Settings,設定,设置,設定
 # Sign-in screen
 signInSubtitle,,"Fast, Material 3 Expressive GitHub client for Android & Linux.",Android・Linux 向けの高速な Material 3 Expressive GitHub クライアント。,面向 Android 与 Linux 的快速 Material 3 Expressive GitHub 客户端。,面向 Android 與 Linux 的快速 Material 3 Expressive GitHub 客戶端。
 signInSubtitleIos,,"Fast, Material 3 Expressive GitHub client for Android, iOS & Linux.",Android・iOS・Linux 向けの高速な Material 3 Expressive GitHub クライアント。,面向 Android、iOS 与 Linux 的快速 Material 3 Expressive GitHub 客户端。,面向 Android、iOS 與 Linux 的快速 Material 3 Expressive GitHub 客戶端。
@@ -224,11 +221,9 @@ stateClosed,,Closed,クローズ,已关闭,已關閉
 stateAll,,All,すべて,全部,全部
 selectIssueOrPr,,Select an Issue or Pull Request,Issue またはプルリクエストを選択してください,选择一个 Issue 或拉取请求,選擇一個 Issue 或拉取請求
 # Repos list & search screen
-exploreTitle,,Explore,探索,探索,探索
 repositoriesTitle,,Repositories,リポジトリ,仓库,倉庫
 repoTabMine,,My Repos,自分,我的仓库,我的倉庫
 repoTabStarred,,Starred,スター,已星标,已星標
-repoTabExplore,,Explore,探索,探索,探索
 searchInLabel,,Search in,検索対象,搜索范围,搜尋範圍
 searchKindRepos,,Repos,リポジトリ,仓库,倉庫
 searchKindIssuesPrs,,Issues/PRs,Issue / PR,Issue / PR,Issue / PR
@@ -1152,3 +1147,83 @@ localWipTitle,,WIP,開発中 (WIP),开发中,開發中
 localWipBody,,Local repository management is work in progress and will be available in a future update.,ローカルリポジトリ管理は現在開発中（WIP）です。今後のアップデートで対応予定です。,本地仓库管理仍在开发中，将在后续版本提供。,本地倉庫管理仍在開發中，將在後續版本提供。
 providerUnsupportedFeature,String,{0} is not available for this provider.,{0} はこのプロバイダーでは利用できません。,{0} 在此服务提供方不可用。,{0} 在此服務提供方不可用。
 featureRepoInsightsNotice,,Detailed contributor and commit graphs require GitHub; language breakdown is shown below.,コントリビューター・コミット推移の詳細は GitHub のみ対応しています（言語内訳のみ表示）。,详细的贡献者与提交图表需要 GitHub；语言分布显示在下方。,詳細的貢獻者與提交圖表需要 GitHub；語言分佈顯示在下方。
+navDiscover,,Discover,発見,发现,發現
+navMe,,Me,マイページ,我的,我的
+backAction,,Back,戻る,返回,返回
+failedLoadResults,,Failed to load search results,検索結果の読み込みに失敗しました,加载搜索结果失败,載入搜尋結果失敗
+feedSectionTrending,,Trending,トレンド,热门,熱門
+feedSectionFeatured,,Featured,注目,精选,精選
+feedSourceGithubSearch,,GitHub Search,GitHub 検索,GitHub 搜索,GitHub 搜尋
+feedSourceGithubTrendingApi,,GitHub Trending API,GitHub トレンド API,GitHub Trending API,GitHub Trending API
+feedSourceKomiTopCharts,,Komi Top Charts,Komi トップチャート,Komi 热门榜单,Komi 熱門榜單
+feedSourceKomiDiscover,,Komi Discover,Komi ディスカバー,Komi 发现,Komi 發現
+feedSourceOssInsight,,OSS Insight,OSS Insight,OSS Insight,OSS Insight
+feedSourceHnShowhn,,Hacker News Show HN,Hacker News Show HN,Hacker News Show HN,Hacker News Show HN
+feedSourceNpmRegistry,,npm Registry,npm レジストリ,npm Registry,npm Registry
+feedSourceLobsters,,Lobsters,Lobsters,Lobsters,Lobsters
+feedSourceRedditTop,,Reddit Top,Reddit トップ,Reddit 热门,Reddit 熱門
+feedSourceGithubEvents,,GitHub Events,GitHub イベント,GitHub 动态,GitHub 動態
+feedSourceDescGithubSearch,,GitHub Search with configurable stars language and time window.,星・言語・期間を設定できる GitHub 検索。,可配置星标、语言与时间范围的 GitHub 搜索。,可設定星標、語言與時間範圍的 GitHub 搜尋。
+feedSourceDescGithubTrendingApi,,Self-hosted GitHub Trending API (requires a custom URL).,セルフホストの GitHub Trending API（カスタム URL が必要）。,自托管 GitHub Trending API（需要自定义地址）。,自託管 GitHub Trending API（需要自訂網址）。
+feedSourceDescKomiTopCharts,,Curated repository charts with category and platform filters.,カテゴリとプラットフォームで絞れるリポジトリチャート。,可按分类与平台筛选的仓库榜单。,可按分類與平台篩選的倉庫榜單。
+feedSourceDescKomiDiscover,,Daily rotating discovery picks.,毎日更新されるディスカバリー。,每日轮换的发现推荐。,每日輪換的發現推薦。
+feedSourceDescOssInsight,,Trending repositories ranked by OSS Insight momentum.,OSS Insight の勢いでランキングされたリポジトリ。,按 OSS Insight 热度排名的趋势仓库。,按 OSS Insight 熱度排名的趨勢倉庫。
+feedSourceDescHnShowhn,,Hacker News Show HN posts linking to GitHub repositories.,GitHub リポジトリにリンクする Hacker News Show HN 投稿。,链接到 GitHub 仓库的 Hacker News Show HN 帖子。,連結到 GitHub 倉庫的 Hacker News Show HN 貼文。
+feedSourceDescNpmRegistry,,npm package search mapped to GitHub repositories.,GitHub リポジトリに変換される npm パッケージ検索。,映射到 GitHub 仓库的 npm 包搜索。,對應到 GitHub 倉庫的 npm 套件搜尋。
+feedSourceDescLobsters,,Lobsters stories linking to GitHub repositories.,GitHub リポジトリにリンクする Lobsters 記事。,链接到 GitHub 仓库的 Lobsters 内容。,連結到 GitHub 倉庫的 Lobsters 內容。
+feedSourceDescRedditTop,,Reddit weekly top posts linking to GitHub repositories (requires a custom URL).,GitHub リポジトリにリンクする Reddit 週間トップ（カスタム URL が必要）。,链接到 GitHub 仓库的 Reddit 每周热门帖子（需要自定义地址）。,連結到 GitHub 倉庫的 Reddit 每週熱門貼文（需要自訂網址）。
+feedSourceDescGithubEvents,,Activity from accounts you follow.,フォロー中のアカウントのアクティビティ。,你关注的账号动态。,你關注的帳號動態。
+feedSourceChange,,Change,変更,更换,更換
+feedSourceNotConfigured,,Not configured — set a custom URL,未設定 — カスタム URL を設定してください,未配置 — 请设置自定义地址,未設定 — 請設定自訂網址
+feedSourcesTitle,,Discover Sources,探索ソース,发现源,探索來源
+feedSourcesSubtitle,,Choose sources for Trending and Featured,トレンドと注目のソースを選択,选择热门与精选来源,選擇熱門與精選來源
+feedSourcesIntro,,Pick the source backing each Discover tab. Sources that need a custom URL stay empty until you provide one.,各探索タブのソースを選択します。カスタム URL が必要なソースは入力するまで空です。,为每个发现页签选择数据源。需要自定义地址的来源在填写前为空。,為每個發現頁籤選擇資料來源。需要自訂網址的來源在填寫前為空。
+feedSourceCustomUrl,,Custom base URL,カスタムベース URL,自定义基础地址,自訂基礎網址
+feedSourceCustomUrlHint,,Leave empty to use the default endpoint.,空欄でデフォルトを使用します。,留空使用默认地址。,留空使用預設網址。
+feedSourceCustomUrlInvalid,,Must start with https://,https:// で始まる必要があります,必须以 https:// 开头,必須以 https:// 開頭
+feedSourceApply,,Apply,適用,应用,套用
+feedSourceReset,,Reset,リセット,重置,重設
+feedGithubOptions,,GitHub Search options,GitHub 検索オプション,GitHub 搜索选项,GitHub 搜尋選項
+feedSortStars,,Stars,スター,星标,星標
+feedSortForks,,Forks,フォーク,Fork,Fork
+feedSortUpdated,,Updated,更新順,最近更新,最近更新
+feedMinStars,,Min stars,最小スター,最少星标,最少星標
+feedMaxStars,,Max stars,最大スター,最多星标,最多星標
+feedIncludeArchived,,Include archived,アーカイブを含める,包含已归档,包含已封存
+feedKomiCategory,,Komi category,Komi カテゴリ,Komi 分类,Komi 分類
+feedCategoryTrending,,Trending,トレンド,热门,熱門
+feedCategoryNewReleases,,New releases,新着リリース,新发布,新發佈
+feedCategoryMostPopular,,Most popular,人気順,最受欢迎,最受歡迎
+feedKomiPlatform,,Platform,プラットフォーム,平台,平台
+feedPlatformAndroid,,Android,Android,Android,Android
+feedPlatformWindows,,Windows,Windows,Windows,Windows
+feedPlatformMacos,,macOS,macOS,macOS,macOS
+feedPlatformLinux,,Linux,Linux,Linux,Linux
+feedPlatformAll,,All,すべて,全部,全部
+feedRangeDaily,,Daily,日間,每日,每日
+feedRangeWeekly,,Weekly,週間,每周,每週
+feedRangeMonthly,,Monthly,月間,每月,每月
+feedPeriodDay,,day,日,天,天
+feedPeriodWeek,,week,週,周,週
+feedPeriodMonth,,month,月,个月,個月
+feedStarDelta,Int;String,{0} stars in the past {1},過去{1}に {0} スター,过去{1}新增 {0} 星标,過去{1}新增 {0} 星標
+feedCommunitySignal,String;Int,{0} · {1},{0} · {1},{0} · {1},{0} · {1}
+feedSignalHackerNews,,Hacker News,Hacker News,Hacker News,Hacker News
+feedSignalReddit,,Reddit,Reddit,Reddit,Reddit
+feedSignalNpm,,npm,npm,npm,npm
+feedSignalLobsters,,Lobsters,Lobsters,Lobsters,Lobsters
+discoverEmptyFollowing,,No recent activity from accounts you follow.,フォロー中のアカウントの新しいアクティビティはありません。,关注的账号暂无动态。,關注的帳號尚無動態。
+presetInvolved,,Involved,関係あり,我参与的,我參與的
+noIssuesPresetInvolved,,involved,関係あり,我参与的,我參與的
+meQuickAccess,,Quick access,クイックアクセス,快捷入口,快速入口
+meViewAll,,View all,すべて表示,查看全部,查看全部
+repoFilterAll,,All,すべて,全部,全部
+repoFilterOwner,,Owner,オーナー,所有者,擁有者
+repoFilterMember,,Member,メンバー,成员,成員
+repoFilterPublic,,Public,公開,公开,公開
+repoFilterPrivate,,Private,非公開,私有,私有
+repoFilterForks,,Forks,フォーク,Fork,Fork
+repoSortUpdated,,Updated,更新順,最近更新,最近更新
+repoSortCreated,,Created,作成日,创建时间,建立時間
+repoSortPushed,,Pushed,プッシュ日,推送时间,推送時間
+repoSortName,,Name,名前,名称,名稱

@@ -3,6 +3,7 @@
 package dev.maxxing.github.auth
 
 import dev.maxxing.github.model.AuthSession
+import dev.maxxing.github.model.FeedPreferences
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -340,6 +341,17 @@ internal class IosTokenStore(
             .getOrDefault(ExperimentalPreferences())
     }
 
+    override suspend fun saveFeedPreferences(prefs: FeedPreferences) {
+        userDefaults.setObject(json.encodeToString(prefs), forKey = KEY_FEED_PREFS)
+    }
+
+    override suspend fun loadFeedPreferences(): FeedPreferences {
+        val raw = userDefaults.stringForKey(KEY_FEED_PREFS) ?: return FeedPreferences()
+        return runCatching { json.decodeFromString<FeedPreferences>(raw) }
+            .getOrDefault(FeedPreferences())
+            .normalized()
+    }
+
     override suspend fun saveSeenNotificationMarkers(markers: Map<String, String>) {
         userDefaults.setObject(json.encodeToString(markers), forKey = KEY_SEEN_NOTIFS)
     }
@@ -398,6 +410,7 @@ internal class IosTokenStore(
         private const val KEY_NOTIF_PREFS = "notif_prefs"
         private const val KEY_UPDATE_PREFS = "update_prefs"
         private const val KEY_EXPERIMENTAL_PREFS = "experimental_prefs"
+        private const val KEY_FEED_PREFS = "feed_prefs"
         private const val KEY_SEEN_NOTIFS = "seen_notifs"
         private const val KEY_PINNED_REPOS = "pinned_repos"
         private const val KEY_HAS_LAUNCHED_BEFORE = "has_launched_before"

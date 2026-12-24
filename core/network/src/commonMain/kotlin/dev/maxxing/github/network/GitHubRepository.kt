@@ -41,6 +41,8 @@ import dev.maxxing.github.model.RateLimitInfo
 import dev.maxxing.github.model.ReleaseSummary
 import dev.maxxing.github.model.RepoDetail
 import dev.maxxing.github.model.RepoInsightsData
+import dev.maxxing.github.model.RepoListFilter
+import dev.maxxing.github.model.RepoListSort
 import dev.maxxing.github.model.RepoSecurityOverview
 import dev.maxxing.github.model.RepoPage
 import dev.maxxing.github.model.RepoSummary
@@ -543,13 +545,14 @@ class GitHubRepository(
     private val issueDetailCache = LruMemoryCache<IssuePullKey, IssueOrPullDetail>(ttl = 45.seconds, maxEntries = 64)
     private val pullFilesCache = LruMemoryCache<IssuePullKey, List<PullFileChange>>(ttl = 60.seconds, maxEntries = 48)
     private val pullReviewSyncCache = LruMemoryCache<IssuePullKey, PullReviewSyncState>(ttl = 60.seconds, maxEntries = 48)
-    private val viewerReposCache = LruMemoryCache<String, List<RepoSummary>>(ttl = 300.seconds, maxEntries = 4)
+    private val viewerReposCache = LruMemoryCache<String, List<RepoSummary>>(ttl = 300.seconds, maxEntries = 32)
     private var viewerStarredNextCursor: String? = null
     private var viewerStarredHasNextPage: Boolean = false
     private var viewerStarredUsedRest: Boolean = false
     private val userStarredNextCursors = mutableMapOf<String, String?>()
     private val userStarredHasNextPages = mutableMapOf<String, Boolean>()
     private val searchReposCache = LruMemoryCache<String, List<RepoSummary>>(ttl = 90.seconds, maxEntries = 16)
+    private val feedSearchCache = LruMemoryCache<String, List<RepoSummary>>(ttl = 120.seconds, maxEntries = 32)
     private val repoDetailCache = LruMemoryCache<RepoKey, RepoDetail>(ttl = 120.seconds, maxEntries = 32)
     private val repoIssuesCache = LruMemoryCache<RepoIssuesKey, List<IssueOrPullSummary>>(ttl = 60.seconds, maxEntries = 48)
     private val dirCache = LruMemoryCache<RepoPathKey, List<TreeEntry>>(ttl = 180.seconds, maxEntries = 96)
@@ -1201,26 +1204,174 @@ class GitHubRepository(
         issueDetailCache.invalidate(issuePullKey(owner, repo, number))
     }
 
-    suspend fun getViewerRepositories(forceRefresh: Boolean = false): Result<List<RepoSummary>> =
-        cachedFetch(
+    private val viewerRepoNextCursors = mutableMapOf<String, String?>()
+    private val viewerRepoHasNextPages = mutableMapOf<String, Boolean>()
+    private val viewerRepoUsedRest = mutableMapOf<String, Boolean>()
+
+    private fun viewerRepoCacheKey(filter: RepoListFilter, sort: RepoListSort): String =
+        if (filter == RepoListFilter.ALL && sort == RepoListSort.UPDATED) "MY"
+        else "MY:${filter.name}:${sort.name}"
+
+    private companion object {
+        const val MAX_VIEWER_REPO_FILTER_PAGES = 5
+    }
+
+    suspend fun getViewerRepositories(
+        forceRefresh: Boolean = false,
+        filter: RepoListFilter = RepoListFilter.ALL,
+        sort: RepoListSort = RepoListSort.UPDATED
+    ): Result<List<RepoSummary>> {
+        val isDefaultQuery = filter == RepoListFilter.ALL && sort == RepoListSort.UPDATED
+        val cacheKey = viewerRepoCacheKey(filter, sort)
+        return cachedFetch(
             cache = viewerReposCache,
-            cacheKey = "MY",
+            cacheKey = cacheKey,
             flightNamespace = "viewerRepos",
             forceRefresh = forceRefresh,
-            onCached = { persistToDiskAsync("viewer_repos", "MY", it) }
+            onCached = { if (isDefaultQuery) persistToDiskAsync("viewer_repos", "MY", it) }
         ) {
-            when (activeProviderType()) {
-                ProviderType.GITHUB -> try {
-                    graphQlService.fetchViewerRepositories()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    restService.fetchViewerRepositoriesRest()
+            val fetched = when (activeProviderType()) {
+                ProviderType.GITHUB -> if (isDefaultQuery) {
+                    try {
+                        val items = graphQlService.fetchViewerRepositories()
+                        viewerRepoNextCursors[cacheKey] = "2"
+                        viewerRepoHasNextPages[cacheKey] = items.size >= 40
+                        viewerRepoUsedRest[cacheKey] = false
+                        items
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        val page = restService.fetchViewerRepositoriesRestPage(filter = filter, sort = sort)
+                        viewerRepoNextCursors[cacheKey] = page.nextCursor
+                        viewerRepoHasNextPages[cacheKey] = page.hasNextPage
+                        viewerRepoUsedRest[cacheKey] = true
+                        page.items
+                    }
+                } else {
+                    var page = restService.fetchViewerRepositoriesRestPage(filter = filter, sort = sort)
+                    var items = page.items
+                    var pagesFetched = 1
+                    while (filter == RepoListFilter.FORKS &&
+                        items.isEmpty() &&
+                        page.hasNextPage &&
+                        page.nextCursor != null &&
+                        pagesFetched < MAX_VIEWER_REPO_FILTER_PAGES
+                    ) {
+                        page = restService.fetchViewerRepositoriesRestPage(
+                            pageUrl = page.nextCursor,
+                            filter = filter,
+                            sort = sort
+                        )
+                        items = mergeUniqueRepos(items, page.items)
+                        pagesFetched++
+                    }
+                    viewerRepoNextCursors[cacheKey] = page.nextCursor
+                    viewerRepoHasNextPages[cacheKey] = page.hasNextPage && page.nextCursor != null
+                    viewerRepoUsedRest[cacheKey] = true
+                    items
                 }
-                ProviderType.FORGEJO_GITEA -> forgejoService.fetchViewerRepositories(activeForgejoApiBaseUrl())
-                ProviderType.LOCAL -> emptyList()
+                ProviderType.FORGEJO_GITEA -> {
+                    viewerRepoNextCursors[cacheKey] = null
+                    viewerRepoHasNextPages[cacheKey] = false
+                    applyViewerRepoFilterAndSort(
+                        forgejoService.fetchViewerRepositories(activeForgejoApiBaseUrl()),
+                        filter,
+                        sort
+                    )
+                }
+                ProviderType.LOCAL -> {
+                    viewerRepoNextCursors[cacheKey] = null
+                    viewerRepoHasNextPages[cacheKey] = false
+                    emptyList()
+                }
             }
+            if (filter == RepoListFilter.FORKS) fetched.filter { it.isFork } else fetched
         }
+    }
+
+    fun hasMoreViewerRepositories(
+        filter: RepoListFilter = RepoListFilter.ALL,
+        sort: RepoListSort = RepoListSort.UPDATED
+    ): Boolean = viewerRepoHasNextPages[viewerRepoCacheKey(filter, sort)] == true
+
+    suspend fun loadMoreViewerRepositories(
+        filter: RepoListFilter = RepoListFilter.ALL,
+        sort: RepoListSort = RepoListSort.UPDATED
+    ): Result<List<RepoSummary>> {
+        val cacheKey = viewerRepoCacheKey(filter, sort)
+        val cursor = viewerRepoNextCursors[cacheKey]
+        if (viewerRepoHasNextPages[cacheKey] != true || cursor == null) {
+            return Result.success(viewerReposCache.peek(cacheKey).orEmpty())
+        }
+        if (activeProviderType() != ProviderType.GITHUB) {
+            return Result.success(viewerReposCache.peek(cacheKey).orEmpty())
+        }
+        val generation = cacheGeneration
+        return try {
+            var currentCursor: String = cursor
+            val existing = viewerReposCache.peek(cacheKey).orEmpty()
+            var merged = existing
+            var pagesFetched = 0
+            var pageHasNext: Boolean
+            var pageReturnedNoMatches: Boolean
+            do {
+                val page = if (viewerRepoUsedRest[cacheKey] == true) {
+                    restService.fetchViewerRepositoriesRestPage(pageUrl = currentCursor, filter = filter, sort = sort)
+                } else {
+                    restService.fetchViewerRepositoriesRestPage(
+                        page = currentCursor.toIntOrNull() ?: 2,
+                        filter = filter,
+                        sort = sort
+                    )
+                }
+                if (generation != cacheGeneration) {
+                    return Result.success(viewerReposCache.peek(cacheKey).orEmpty())
+                }
+                viewerRepoUsedRest[cacheKey] = true
+                merged = mergeUniqueRepos(merged, page.items)
+                pageReturnedNoMatches = page.items.isEmpty()
+                val nextCursor = if (page.nextCursor == currentCursor) null else page.nextCursor
+                pageHasNext = page.hasNextPage && nextCursor != null
+                viewerRepoNextCursors[cacheKey] = nextCursor
+                viewerRepoHasNextPages[cacheKey] = pageHasNext
+                if (nextCursor != null) currentCursor = nextCursor
+                pagesFetched++
+            } while (filter == RepoListFilter.FORKS &&
+                pageReturnedNoMatches &&
+                pageHasNext &&
+                pagesFetched < MAX_VIEWER_REPO_FILTER_PAGES
+            )
+            viewerReposCache.put(cacheKey, merged)
+            if (filter == RepoListFilter.ALL && sort == RepoListSort.UPDATED) {
+                persistToDiskAsync("viewer_repos", "MY", merged)
+            }
+            Result.success(merged)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun applyViewerRepoFilterAndSort(
+        repos: List<RepoSummary>,
+        filter: RepoListFilter,
+        sort: RepoListSort
+    ): List<RepoSummary> {
+        val filtered = when (filter) {
+            RepoListFilter.ALL -> repos
+            RepoListFilter.OWNER -> repos.filter { it.owner.equals(sessionManager.session.value?.userLogin, ignoreCase = true) }
+            RepoListFilter.MEMBER -> repos
+            RepoListFilter.PUBLIC -> repos.filter { !it.isPrivate }
+            RepoListFilter.PRIVATE -> repos.filter { it.isPrivate }
+            RepoListFilter.FORKS -> repos.filter { it.isFork }
+        }
+        return when (sort) {
+            RepoListSort.UPDATED, RepoListSort.CREATED, RepoListSort.PUSHED ->
+                filtered.sortedByDescending { it.updatedAt }
+            RepoListSort.NAME -> filtered.sortedBy { it.fullName.lowercase() }
+        }
+    }
 
     fun hasMoreStarredRepositories(): Boolean =
         viewerStarredHasNextPage && !viewerStarredNextCursor.isNullOrBlank()
@@ -1301,6 +1452,42 @@ class GitHubRepository(
             throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * GitHub repository search used by the Discover feed. Accepts GitHub search qualifiers
+     * (created:, stars:, language:, archived:) and a sort key, unlike the plain [searchRepositories].
+     */
+    suspend fun searchFeedRepositories(
+        query: String,
+        sort: String = "stars",
+        forceRefresh: Boolean = false
+    ): Result<List<RepoSummary>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return Result.success(emptyList())
+        val normalizedSort = when (sort) {
+            "forks", "updated", "stars" -> sort
+            else -> "stars"
+        }
+        return cachedFetch(
+            cache = feedSearchCache,
+            cacheKey = "$normalizedSort::$trimmed",
+            flightNamespace = "feedSearchRepos",
+            forceRefresh = forceRefresh
+        ) {
+            when (activeProviderType()) {
+                ProviderType.GITHUB -> restService.searchRepositoriesRest(
+                    query = trimmed,
+                    perPage = 30,
+                    sort = normalizedSort
+                )
+                ProviderType.FORGEJO_GITEA -> forgejoService.searchRepositories(
+                    activeForgejoApiBaseUrl(),
+                    trimmed
+                )
+                ProviderType.LOCAL -> emptyList()
+            }
         }
     }
 

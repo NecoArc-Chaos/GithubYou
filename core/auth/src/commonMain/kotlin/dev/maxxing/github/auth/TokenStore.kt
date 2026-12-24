@@ -2,6 +2,7 @@ package dev.maxxing.github.auth
 
 import dev.maxxing.github.model.AppLanguage
 import dev.maxxing.github.model.AuthSession
+import dev.maxxing.github.model.FeedPreferences
 import dev.maxxing.github.model.FontSelection
 import dev.maxxing.github.model.MaxxingThemeDefaults
 import kotlinx.serialization.EncodeDefault
@@ -98,6 +99,8 @@ interface TokenStore {
     suspend fun loadUpdatePreferences(): UpdatePreferences = UpdatePreferences()
     suspend fun saveExperimentalPreferences(prefs: ExperimentalPreferences) {}
     suspend fun loadExperimentalPreferences(): ExperimentalPreferences = ExperimentalPreferences()
+    suspend fun saveFeedPreferences(prefs: FeedPreferences) {}
+    suspend fun loadFeedPreferences(): FeedPreferences = FeedPreferences()
     suspend fun saveSeenNotificationMarkers(markers: Map<String, String>)
     suspend fun loadSeenNotificationMarkers(): Map<String, String>
     suspend fun saveSeenNotificationMarkersForAccount(accountId: String, markers: Map<String, String>) {

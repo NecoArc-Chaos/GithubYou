@@ -165,6 +165,7 @@ class GitHubGraphQlService(
             IssueFilterPreset.ASSIGNED -> "assignee:$viewerLogin"
             IssueFilterPreset.REVIEW_REQUESTED -> "is:pr review-requested:$viewerLogin"
             IssueFilterPreset.MENTIONED -> "mentions:$viewerLogin"
+            IssueFilterPreset.INVOLVED -> "involves:$viewerLogin"
         }
         val stateQualifier = when (stateFilter) {
             IssueStateFilter.OPEN -> "is:open "

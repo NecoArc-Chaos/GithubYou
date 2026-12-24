@@ -168,6 +168,8 @@ import dev.maxxing.github.model.RepoDetail
 import dev.maxxing.github.model.RepoInsightsData
 import dev.maxxing.github.model.RepoParentSummary
 import dev.maxxing.github.model.RepoSecurityOverview
+import dev.maxxing.github.model.RepoListFilter
+import dev.maxxing.github.model.RepoListSort
 import dev.maxxing.github.model.RepoSummary
 import dev.maxxing.github.model.resolveRepoCapabilities
 import dev.maxxing.github.model.resolveRepoWebUrl
@@ -184,6 +186,7 @@ import dev.maxxing.github.ui.components.ExpressiveStatusPill
 import dev.maxxing.github.ui.components.GitHubLabelChip
 import dev.maxxing.github.ui.components.GitHubMarkdown
 import dev.maxxing.github.ui.components.GitHubMarkdownPreNormalized
+import dev.maxxing.github.ui.components.MaxxingConnectedButtonGroup
 import dev.maxxing.github.ui.components.MaxxingDropdownSelector
 import dev.maxxing.github.ui.components.MaxxingFilledIcons
 import dev.maxxing.github.ui.components.MaxxingFullScreenDiffViewer
@@ -213,8 +216,7 @@ import kotlinx.coroutines.launch
 
 internal enum class RepoListTab {
     MINE,
-    STARRED,
-    SEARCH
+    STARRED
 }
 
 @Composable
@@ -233,12 +235,10 @@ internal fun RepoListTabRow(
             val label = when (tab) {
                 RepoListTab.MINE -> strings.repoTabMine
                 RepoListTab.STARRED -> strings.repoTabStarred
-                RepoListTab.SEARCH -> strings.repoTabExplore
             }
             val icon = when (tab) {
                 RepoListTab.MINE -> Lucide.FolderGit2
                 RepoListTab.STARRED -> MaxxingFilledIcons.Star
-                RepoListTab.SEARCH -> Lucide.Compass
             }
             MaxxingIconLabelTab(
                 selected = activeTab == tab,
@@ -320,8 +320,6 @@ internal fun patchDetailOpenCountFromList(
     return currentDetail.copy(summary = updatedSummary)
 }
 
-private val TRENDING_LANGUAGES = listOf("All", "Kotlin", "TypeScript", "Python", "Rust", "Go", "Swift")
-
 @Composable
 fun ReposScreen(
     container: AppContainer,
@@ -329,6 +327,7 @@ fun ReposScreen(
     onBack: () -> Unit = {},
     onOpenUser: (String) -> Unit = {},
     onOpenBranch: ((owner: String, repo: String, branch: String) -> Unit)? = null,
+    onOpenSearch: () -> Unit = {},
     accountSwitcherPill: @Composable () -> Unit = {},
     onMessage: (String) -> Unit
 ) {
@@ -350,19 +349,7 @@ fun ReposScreen(
             showBottomDock = isTabActive && repoStack.isEmpty() && selectedIssueTarget == null,
             onBack = onBack,
             onSelectRepo = { pushRepo(it) },
-            onSelectCodeHit = { hit ->
-                pushRepo(
-                    repo = RepoSummary(
-                        id = "code_${hit.repoFullName}",
-                        name = hit.repoName,
-                        owner = hit.repoOwner,
-                        fullName = hit.repoFullName
-                    ),
-                    initialFilePath = hit.path
-                )
-            },
-            onSelectIssuePull = { selectedIssueTarget = it },
-            onSelectUser = onOpenUser,
+            onOpenSearch = onOpenSearch,
             accountSwitcherPill = accountSwitcherPill,
             onMessage = onMessage
         )
@@ -410,228 +397,153 @@ private fun RepoListPane(
     showBottomDock: Boolean,
     onBack: () -> Unit,
     onSelectRepo: (RepoSummary) -> Unit,
-    onSelectCodeHit: (CodeSearchHit) -> Unit,
-    onSelectIssuePull: (IssuePullTarget) -> Unit,
-    onSelectUser: (String) -> Unit,
+    onOpenSearch: () -> Unit,
     accountSwitcherPill: @Composable () -> Unit,
     onMessage: (String) -> Unit
 ) {
-    val providerCapabilities = container.repository.activeCapabilities()
+    val strings = appStrings()
+    val expressiveUiEnabled = LocalExpressiveUiEnabled.current
+    val scope = rememberCoroutineScope()
+    val providerCapabilities = remember(container) { container.repository.activeCapabilities() }
+
     var activeTab by remember { mutableStateOf(RepoListTab.MINE) }
-    var searchKind by remember { mutableStateOf(GlobalSearchKind.REPOSITORIES) }
-    var searchQuery by remember { mutableStateOf("") }
-    var submittedSearchQuery by remember { mutableStateOf("") }
-    var trendingLang by remember { mutableStateOf("All") }
-
-    var repos by remember {
-        mutableStateOf(container.repository.peekViewerRepositories().orEmpty())
-    }
-    var issueHits by remember { mutableStateOf<List<IssueOrPullSummary>>(emptyList()) }
-    var codeHits by remember { mutableStateOf<List<CodeSearchHit>>(emptyList()) }
-    var userHits by remember { mutableStateOf<List<UserSummary>>(emptyList()) }
-    var trendingRepos by remember {
-        mutableStateOf(container.repository.peekTrendingRepositories(null).orEmpty())
-    }
-
-    var isLoading by remember { mutableStateOf(repos.isEmpty()) }
+    var filter by remember { mutableStateOf(RepoListFilter.ALL) }
+    var sort by remember { mutableStateOf(RepoListSort.UPDATED) }
+    var myRepos by remember { mutableStateOf(container.repository.peekViewerRepositories().orEmpty()) }
+    var starredRepos by remember { mutableStateOf(container.repository.peekStarredRepositories().orEmpty()) }
+    var isLoading by remember { mutableStateOf(myRepos.isEmpty()) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var isLoadingMoreStarred by remember { mutableStateOf(false) }
-    var hasMoreStarred by remember { mutableStateOf(container.repository.hasMoreStarredRepositories()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var requestSeq by remember { mutableStateOf(0) }
+    var isLoadingMoreStarred by remember { mutableStateOf(false) }
+    var hasMoreStarred by remember { mutableStateOf(container.repository.hasMoreStarredRepositories()) }
+    var isLoadingMoreMyRepos by remember { mutableStateOf(false) }
+    var hasMoreMyRepos by remember { mutableStateOf(false) }
+    var myLoadMoreError by remember { mutableStateOf<String?>(null) }
+    var myLoadMoreNonce by remember { mutableStateOf(0) }
+
     var showCreateRepoDialog by remember { mutableStateOf(false) }
     var newRepoName by remember { mutableStateOf("") }
     var newRepoDesc by remember { mutableStateOf("") }
     var newRepoPrivate by remember { mutableStateOf(false) }
     var newRepoAutoInit by remember { mutableStateOf(true) }
     var createRepoBusy by remember { mutableStateOf(false) }
-    var isSearchFocused by remember { mutableStateOf(false) }
-    var listFilterExpanded by remember { mutableStateOf(false) }
-    val strings = appStrings()
-    val expressiveUiEnabled = LocalExpressiveUiEnabled.current
-    val visibleRepoTabs = remember(providerCapabilities, expressiveUiEnabled) {
-        visibleRepoDetailTabs(providerCapabilities, expressiveUiEnabled)
-    }
-    val scope = rememberCoroutineScope()
-    val focusManager = LocalFocusManager.current
-    val headerTracker = remember { RepoHeaderCollapseTracker() }
-    val headerNestedScroll = remember(headerTracker) {
-        headerTracker.toNestedScrollConnection { !(activeTab == RepoListTab.SEARCH && isSearchFocused) }
-    }
-    val showExpandedHeader = !headerTracker.isCollapsed || (activeTab == RepoListTab.SEARCH && isSearchFocused)
-    val headerVerticalPadding by animateDpAsState(
-        if (showExpandedHeader) MaxxingTopHeaderDefaults.ExpandedVerticalPadding
-        else MaxxingTopHeaderDefaults.CollapsedVerticalPadding
-    )
+    var dockTrayExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(activeTab, searchKind) {
-        headerTracker.expand()
-    }
-
-    fun loadTrending(langLabel: String = trendingLang, forceRefresh: Boolean = false) {
-        val currentSeq = ++requestSeq
-        val apiLang = langLabel.takeUnless { it == "All" }
-        scope.launch {
-            val cached = container.repository.peekTrendingRepositories(apiLang)
+    fun loadRepos(forceRefresh: Boolean) {
+        val targetTab = activeTab
+        val targetFilter = filter
+        val targetSort = sort
+        val seq = ++requestSeq
+        errorMsg = null
+        myLoadMoreError = null
+        if (targetTab == RepoListTab.MINE) {
+            val isDefaultQuery = targetFilter == RepoListFilter.ALL && targetSort == RepoListSort.UPDATED
+            val cached = if (isDefaultQuery) container.repository.peekViewerRepositories() else null
             if (cached != null) {
-                trendingRepos = cached
+                myRepos = cached
                 isLoading = false
-            } else {
-                trendingRepos = emptyList()
+            } else if (myRepos.isEmpty() || !isDefaultQuery) {
                 isLoading = true
             }
-            if (forceRefresh) isRefreshing = true
-            errorMsg = null
-            val res = container.repository.getTrendingRepositories(apiLang, forceRefresh = forceRefresh)
-            if (requestSeq != currentSeq || activeTab != RepoListTab.SEARCH || submittedSearchQuery.isNotBlank()) {
-                return@launch
-            }
-            res.onSuccess {
-                trendingRepos = it
-                isLoading = false
-                isRefreshing = false
-            }.onFailure {
-                errorMsg = strings.errorMessage(it, strings.failedLoadTrending)
-                isLoading = false
-                isRefreshing = false
-            }
-        }
-    }
-
-    fun loadRepos(
-        forceRefresh: Boolean = false,
-        targetTab: RepoListTab = activeTab,
-        targetSearchKind: GlobalSearchKind = searchKind
-    ) {
-        val trimmedQuery = searchQuery.trim()
-        if (targetTab == RepoListTab.SEARCH) {
-            submittedSearchQuery = trimmedQuery
-            if (trimmedQuery.isEmpty()) {
-                loadTrending(trendingLang, forceRefresh = forceRefresh)
-                return
-            }
-        }
-
-        val currentSeq = ++requestSeq
-        scope.launch {
-            when (targetTab) {
-                RepoListTab.MINE -> {
-                    val cached = container.repository.peekViewerRepositories()
-                    if (cached != null) { repos = cached; isLoading = false } else { repos = emptyList(); isLoading = true }
-                }
-                RepoListTab.STARRED -> {
-                    val cached = container.repository.peekStarredRepositories()
-                    if (cached != null) { repos = cached; isLoading = false } else { repos = emptyList(); isLoading = true }
-                }
-                RepoListTab.SEARCH -> when (targetSearchKind) {
-                    GlobalSearchKind.REPOSITORIES -> {
-                        val cached = container.repository.peekSearchRepositories(trimmedQuery)
-                        if (cached != null) { repos = cached; isLoading = false } else { repos = emptyList(); isLoading = true }
-                    }
-                    GlobalSearchKind.ISSUES_PRS -> {
-                        val cached = container.repository.peekSearchIssuesAndPullsGlobal(trimmedQuery)
-                        if (cached != null) { issueHits = cached; isLoading = false } else { issueHits = emptyList(); isLoading = true }
-                    }
-                    GlobalSearchKind.CODE -> {
-                        val cached = container.repository.peekSearchCode(trimmedQuery)
-                        if (cached != null) { codeHits = cached; isLoading = false } else { codeHits = emptyList(); isLoading = true }
-                    }
-                    GlobalSearchKind.USERS -> {
-                        val cached = container.repository.peekSearchUsers(trimmedQuery)
-                        if (cached != null) { userHits = cached; isLoading = false } else { userHits = emptyList(); isLoading = true }
-                    }
-                }
-            }
-            if (forceRefresh) isRefreshing = true
-            errorMsg = null
-
-            when (targetTab) {
-                RepoListTab.MINE -> container.repository.getViewerRepositories(forceRefresh = forceRefresh)
-                    .also { if (requestSeq != currentSeq || activeTab != targetTab) return@launch }
-                    .onSuccess {
-                        repos = it
-                        isLoading = false
-                        isRefreshing = false
-                        if (container.repository.peekStarredRepositories() == null) {
-                            scope.launch { container.repository.getStarredRepositories(forceRefresh = false) }
+            hasMoreMyRepos = container.repository.hasMoreViewerRepositories(targetFilter, targetSort)
+            isRefreshing = forceRefresh && myRepos.isNotEmpty()
+            scope.launch {
+                container.repository.getViewerRepositories(
+                    forceRefresh = forceRefresh,
+                    filter = targetFilter,
+                    sort = targetSort
+                ).onSuccess { loaded ->
+                    if (seq != requestSeq || activeTab != targetTab || filter != targetFilter || sort != targetSort) return@onSuccess
+                    myRepos = loaded
+                    hasMoreMyRepos = container.repository.hasMoreViewerRepositories(targetFilter, targetSort)
+                    isLoading = false
+                    isRefreshing = false
+                    if (container.repository.peekStarredRepositories() == null) {
+                        scope.launch {
+                            container.repository.getStarredRepositories(forceRefresh = false)
+                                .onSuccess { starred ->
+                                    starredRepos = starred
+                                    hasMoreStarred = container.repository.hasMoreStarredRepositories()
+                                }
                         }
                     }
-                    .onFailure { errorMsg = strings.errorMessage(it, strings.failedLoadRepos); isLoading = false; isRefreshing = false }
-                RepoListTab.STARRED -> container.repository.getStarredRepositories(forceRefresh = forceRefresh)
-                    .also { if (requestSeq != currentSeq || activeTab != targetTab) return@launch }
-                    .onSuccess {
-                        repos = it
+                }.onFailure {
+                    if (seq != requestSeq || activeTab != targetTab || filter != targetFilter || sort != targetSort) {
+                        return@onFailure
+                    }
+                    val msg = strings.errorMessage(it, strings.failedLoadRepos)
+                    errorMsg = msg
+                    isLoading = false
+                    isRefreshing = false
+                    if (forceRefresh) onMessage(msg)
+                }
+            }
+        } else {
+            val cached = container.repository.peekStarredRepositories()
+            if (cached != null) {
+                starredRepos = cached
+                isLoading = false
+            } else if (starredRepos.isEmpty()) {
+                isLoading = true
+            }
+            isRefreshing = forceRefresh && starredRepos.isNotEmpty()
+            scope.launch {
+                container.repository.getStarredRepositories(forceRefresh = forceRefresh)
+                    .onSuccess { loaded ->
+                        if (seq != requestSeq || activeTab != targetTab) return@onSuccess
+                        starredRepos = loaded
                         hasMoreStarred = container.repository.hasMoreStarredRepositories()
                         isLoading = false
                         isRefreshing = false
                         if (container.repository.peekViewerRepositories() == null) {
-                            scope.launch { container.repository.getViewerRepositories(forceRefresh = false) }
+                            scope.launch {
+                                container.repository.getViewerRepositories(forceRefresh = false)
+                                    .onSuccess { myRepos = it }
+                            }
                         }
+                    }.onFailure {
+                        if (seq != requestSeq || activeTab != targetTab) return@onFailure
+                        val msg = strings.errorMessage(it, strings.failedLoadStarredRepos)
+                        errorMsg = msg
+                        isLoading = false
+                        isRefreshing = false
+                        if (forceRefresh) onMessage(msg)
                     }
-                    .onFailure { errorMsg = strings.errorMessage(it, strings.failedLoadStarredRepos); isLoading = false; isRefreshing = false }
-                RepoListTab.SEARCH -> when (targetSearchKind) {
-                    GlobalSearchKind.REPOSITORIES -> container.repository.searchRepositories(trimmedQuery, forceRefresh = forceRefresh)
-                        .also { if (requestSeq != currentSeq || activeTab != targetTab || searchKind != targetSearchKind) return@launch }
-                        .onSuccess { repos = it; isLoading = false; isRefreshing = false }
-                        .onFailure { errorMsg = strings.errorMessage(it, strings.repoSearchFailed); isLoading = false; isRefreshing = false }
-                    GlobalSearchKind.ISSUES_PRS -> container.repository.searchIssuesAndPullsGlobal(trimmedQuery, forceRefresh = forceRefresh)
-                        .also { if (requestSeq != currentSeq || activeTab != targetTab || searchKind != targetSearchKind) return@launch }
-                        .onSuccess { issueHits = it; isLoading = false; isRefreshing = false }
-                        .onFailure { errorMsg = strings.errorMessage(it, strings.issueSearchFailed); isLoading = false; isRefreshing = false }
-                    GlobalSearchKind.CODE -> container.repository.searchCode(trimmedQuery, forceRefresh = forceRefresh)
-                        .also { if (requestSeq != currentSeq || activeTab != targetTab || searchKind != targetSearchKind) return@launch }
-                        .onSuccess { codeHits = it; isLoading = false; isRefreshing = false }
-                        .onFailure { errorMsg = strings.errorMessage(it, strings.codeSearchFailed); isLoading = false; isRefreshing = false }
-                    GlobalSearchKind.USERS -> container.repository.searchUsers(trimmedQuery, forceRefresh = forceRefresh)
-                        .also { if (requestSeq != currentSeq || activeTab != targetTab || searchKind != targetSearchKind) return@launch }
-                        .onSuccess { userHits = it; isLoading = false; isRefreshing = false }
-                        .onFailure { errorMsg = strings.errorMessage(it, strings.userSearchFailed); isLoading = false; isRefreshing = false }
-                }
             }
         }
     }
 
-    LaunchedEffect(activeTab, searchKind, trendingLang) {
-        if (activeTab != RepoListTab.SEARCH) {
-            loadRepos(forceRefresh = false, targetTab = activeTab)
-        } else if (searchQuery.isNotBlank()) {
-            loadRepos(forceRefresh = false, targetTab = RepoListTab.SEARCH, targetSearchKind = searchKind)
-        } else {
-            submittedSearchQuery = ""
-            loadTrending(trendingLang, forceRefresh = false)
-        }
+    LaunchedEffect(activeTab, filter, sort) {
+        loadRepos(forceRefresh = false)
     }
 
-    val hasCurrentItems = when {
-        activeTab != RepoListTab.SEARCH -> repos.isNotEmpty()
-        submittedSearchQuery.isBlank() -> trendingRepos.isNotEmpty()
-        searchKind == GlobalSearchKind.REPOSITORIES -> repos.isNotEmpty()
-        searchKind == GlobalSearchKind.ISSUES_PRS -> issueHits.isNotEmpty()
-        searchKind == GlobalSearchKind.CODE -> codeHits.isNotEmpty()
-        searchKind == GlobalSearchKind.USERS -> userHits.isNotEmpty()
-        else -> false
-    }
+    val currentRepos = if (activeTab == RepoListTab.MINE) myRepos else starredRepos
+    val hasCurrentItems = currentRepos.isNotEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-        Column(modifier = Modifier.padding(horizontal = MaxxingTopHeaderDefaults.HorizontalPadding, vertical = headerVerticalPadding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = MaxxingTopHeaderDefaults.TitleRowMinHeight),
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = if (activeTab == RepoListTab.SEARCH && submittedSearchQuery.isBlank()) strings.exploreTitle else strings.repositoriesTitle,
-                    style = if (showExpandedHeader) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-                if (expressiveUiEnabled) {
-                    MaxxingHeaderActionButton(
-                        label = strings.newAction,
-                        icon = Lucide.Plus,
-                        onClick = { showCreateRepoDialog = true }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = strings.repositoriesTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
                     )
-                } else {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(Lucide.Search, contentDescription = strings.searchAction, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { loadRepos(forceRefresh = true) }) {
+                        Icon(Lucide.RefreshCw, contentDescription = strings.refresh, modifier = Modifier.size(18.dp))
+                    }
                     FilledTonalButton(
                         onClick = { showCreateRepoDialog = true },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -640,361 +552,180 @@ private fun RepoListPane(
                         Spacer(Modifier.width(4.dp))
                         Text(strings.newAction)
                     }
-                    IconButton(onClick = { loadRepos(forceRefresh = true) }) {
-                        Icon(Lucide.RefreshCw, contentDescription = strings.refresh, modifier = Modifier.size(18.dp))
-                    }
                 }
-            }
-            MaxxingCollapsibleSection(visible = showExpandedHeader && (!expressiveUiEnabled || activeTab == RepoListTab.SEARCH)) {
-                Column {
-                    if (!expressiveUiEnabled) {
-                        Spacer(Modifier.height(MaxxingTopHeaderDefaults.TabBarTopSpacing))
-                        RepoListTabRow(
-                            activeTab = activeTab,
-                            onSelectTab = { activeTab = it }
+
+                if (expressiveUiEnabled) {
+                    MaxxingConnectedButtonGroup(
+                        options = RepoListTab.entries,
+                        selected = activeTab,
+                        onSelect = {
+                            activeTab = it
+                            dockTrayExpanded = false
+                        },
+                        labelProvider = {
+                            when (it) {
+                                RepoListTab.MINE -> strings.repoTabMine
+                                RepoListTab.STARRED -> strings.repoTabStarred
+                            }
+                        },
+                        iconProvider = {
+                            when (it) {
+                                RepoListTab.MINE -> Lucide.FolderGit2
+                                RepoListTab.STARRED -> MaxxingFilledIcons.Star
+                            }
+                        }
+                    )
+                } else {
+                    RepoListTabRow(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it }
+                    )
+                }
+
+                if (activeTab == RepoListTab.MINE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(RepoListFilter.entries, key = { it.name }) { option ->
+                                FilterChip(
+                                    selected = filter == option,
+                                    onClick = { filter = option },
+                                    label = { Text(repoListFilterLabel(strings, option)) }
+                                )
+                            }
+                        }
+                        MaxxingDropdownSelector(
+                            options = RepoListSort.entries,
+                            selected = sort,
+                            onSelect = { sort = it },
+                            labelProvider = { repoListSortLabel(strings, it) }
                         )
                     }
-                    if (activeTab == RepoListTab.SEARCH) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.searchInLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MaxxingDropdownSelector(
-                                options = remember(providerCapabilities) {
-                                    if (providerCapabilities.supportsGraphQl) GlobalSearchKind.entries
-                                    else GlobalSearchKind.entries.filter { it != GlobalSearchKind.CODE }
-                                },
-                                selected = searchKind,
-                                onSelect = { searchKind = it },
-                                labelProvider = { strings.searchKindLabel(it) },
-                                iconProvider = {
-                                    when (it) {
-                                        GlobalSearchKind.REPOSITORIES -> Lucide.Folder
-                                        GlobalSearchKind.ISSUES_PRS -> Lucide.CircleDot
-                                        GlobalSearchKind.CODE -> Lucide.FileCode
-                                        GlobalSearchKind.USERS -> Lucide.Users
-                                    }
-                                }
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = {
-                                    Text(
-                                        when (searchKind) {
-                                            GlobalSearchKind.REPOSITORIES -> strings.searchReposPlaceholder
-                                            GlobalSearchKind.ISSUES_PRS -> strings.searchIssuesPlaceholder
-                                            GlobalSearchKind.CODE -> strings.searchCodePlaceholder
-                                            GlobalSearchKind.USERS -> strings.searchUsersPlaceholder
-                                        }
-                                    )
-                                },
-                                leadingIcon = { Icon(Lucide.Search, contentDescription = null) },
-                                trailingIcon = if (searchQuery.isNotEmpty()) {
-                                    {
-                                        IconButton(
-                                            onClick = {
-                                                searchQuery = ""
-                                                submittedSearchQuery = ""
-                                                errorMsg = null
-                                                loadTrending(trendingLang, forceRefresh = false)
-                                            }
-                                        ) {
-                                            Icon(Lucide.X, contentDescription = strings.clear, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                } else null,
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        focusManager.clearFocus()
-                                        if (searchQuery.isNotBlank()) {
-                                            loadRepos(forceRefresh = true, targetTab = RepoListTab.SEARCH)
-                                        }
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onFocusChanged { isSearchFocused = it.isFocused }
-                                    .onPreviewKeyEvent { event ->
-                                        if (event.type == KeyEventType.KeyUp && event.key == Key.Enter) {
-                                            focusManager.clearFocus()
-                                            if (searchQuery.isNotBlank()) {
-                                                loadRepos(forceRefresh = true, targetTab = RepoListTab.SEARCH)
-                                            }
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                            )
-                            Button(
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    loadRepos(forceRefresh = true, targetTab = RepoListTab.SEARCH)
-                                },
-                                enabled = searchQuery.isNotBlank()
-                            ) {
-                                Text(strings.searchAction)
-                            }
-                        }
-                        if (submittedSearchQuery.isBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(TRENDING_LANGUAGES, key = { it }) { lang ->
-                                    FilterChip(
-                                        selected = trendingLang == lang,
-                                        onClick = { trendingLang = lang },
-                                        leadingIcon = if (lang == "All") {
-                                            { Icon(Lucide.Flame, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                        } else null,
-                                        label = { Text(if (lang == "All") strings.trendingAll else lang) }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                }
+
+                if ((isLoading || isRefreshing) && hasCurrentItems) {
+                    MaxxingWavyProgress()
                 }
             }
-            if ((isLoading || isRefreshing) && hasCurrentItems) {
-                Spacer(Modifier.height(8.dp))
-                MaxxingWavyProgress()
-            }
-        }
 
-        PullToRefreshBox(
-            isRefreshing = isRefreshing && hasCurrentItems,
-            onRefresh = { loadRepos(forceRefresh = true) },
-            modifier = Modifier.fillMaxSize().nestedScroll(headerNestedScroll)
-        ) {
-            val repoListTabBody: @Composable (RepoListTab) -> Unit = { pageTab ->
-                val isPageActive = pageTab == activeTab
-                val apiLang = trendingLang.takeUnless { it == "All" }
-                val trimmedQuery = searchQuery.trim()
-                val pageTrendingRepos = when {
-                    isPageActive -> trendingRepos
-                    pageTab == RepoListTab.SEARCH && submittedSearchQuery.isBlank() ->
-                        container.repository.peekTrendingRepositories(apiLang).orEmpty()
-                    else -> emptyList()
-                }
-                val pageRepos = when {
-                    isPageActive -> repos
-                    pageTab == RepoListTab.MINE -> container.repository.peekViewerRepositories().orEmpty()
-                    pageTab == RepoListTab.STARRED -> container.repository.peekStarredRepositories().orEmpty()
-                    pageTab == RepoListTab.SEARCH && submittedSearchQuery.isNotBlank() && searchKind == GlobalSearchKind.REPOSITORIES ->
-                        container.repository.peekSearchRepositories(trimmedQuery).orEmpty()
-                    else -> emptyList()
-                }
-                val pageIssueHits = when {
-                    isPageActive -> issueHits
-                    pageTab == RepoListTab.SEARCH && submittedSearchQuery.isNotBlank() && searchKind == GlobalSearchKind.ISSUES_PRS ->
-                        container.repository.peekSearchIssuesAndPullsGlobal(trimmedQuery).orEmpty()
-                    else -> emptyList()
-                }
-                val pageCodeHits = when {
-                    isPageActive -> codeHits
-                    pageTab == RepoListTab.SEARCH && submittedSearchQuery.isNotBlank() && searchKind == GlobalSearchKind.CODE ->
-                        container.repository.peekSearchCode(trimmedQuery).orEmpty()
-                    else -> emptyList()
-                }
-                val pageUserHits = when {
-                    isPageActive -> userHits
-                    pageTab == RepoListTab.SEARCH && submittedSearchQuery.isNotBlank() && searchKind == GlobalSearchKind.USERS ->
-                        container.repository.peekSearchUsers(trimmedQuery).orEmpty()
-                    else -> emptyList()
-                }
-                val pageHasItems = when {
-                    pageTab != RepoListTab.SEARCH -> pageRepos.isNotEmpty()
-                    submittedSearchQuery.isBlank() -> pageTrendingRepos.isNotEmpty()
-                    searchKind == GlobalSearchKind.REPOSITORIES -> pageRepos.isNotEmpty()
-                    searchKind == GlobalSearchKind.ISSUES_PRS -> pageIssueHits.isNotEmpty()
-                    searchKind == GlobalSearchKind.CODE -> pageCodeHits.isNotEmpty()
-                    searchKind == GlobalSearchKind.USERS -> pageUserHits.isNotEmpty()
-                    else -> false
-                }
-                val pageIsLoading = if (isPageActive) {
-                    isLoading
-                } else {
-                    when (pageTab) {
-                        RepoListTab.MINE -> container.repository.peekViewerRepositories() == null
-                        RepoListTab.STARRED -> container.repository.peekStarredRepositories() == null
-                        RepoListTab.SEARCH -> if (submittedSearchQuery.isBlank()) {
-                            container.repository.peekTrendingRepositories(apiLang) == null
-                        } else {
-                            when (searchKind) {
-                                GlobalSearchKind.REPOSITORIES -> container.repository.peekSearchRepositories(trimmedQuery) == null
-                                GlobalSearchKind.ISSUES_PRS -> container.repository.peekSearchIssuesAndPullsGlobal(trimmedQuery) == null
-                                GlobalSearchKind.CODE -> container.repository.peekSearchCode(trimmedQuery) == null
-                                GlobalSearchKind.USERS -> container.repository.peekSearchUsers(trimmedQuery) == null
-                            }
-                        }
-                    }
-                }
-                val pageError = if (isPageActive) errorMsg else null
-
+            PullToRefreshBox(
+                isRefreshing = isRefreshing && hasCurrentItems,
+                onRefresh = { loadRepos(forceRefresh = true) },
+                modifier = Modifier.fillMaxSize()
+            ) {
                 when {
-                    pageIsLoading && !pageHasItems -> {
+                    isLoading && !hasCurrentItems -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            MaxxingLoadingState(
-                                message = if (pageTab == RepoListTab.SEARCH && submittedSearchQuery.isBlank()) {
-                                    strings.loadingTrending
-                                } else {
-                                    strings.loadingResults
-                                }
-                            )
+                            MaxxingLoadingState(message = strings.loading)
                         }
                     }
-
-                    pageError != null && !pageHasItems -> {
+                    errorMsg != null && !hasCurrentItems -> {
                         Column(
                             modifier = Modifier.fillMaxSize().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(pageError, color = MaterialTheme.colorScheme.error)
+                            Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.height(10.dp))
                             Button(onClick = { loadRepos(forceRefresh = true) }) {
                                 Text(strings.retry)
                             }
                         }
                     }
-
-                    !pageHasItems -> {
+                    !hasCurrentItems -> {
                         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                text = when (pageTab) {
-                                    RepoListTab.SEARCH -> if (submittedSearchQuery.isBlank()) {
-                                        strings.noTrendingFound
-                                    } else {
-                                        strings.noSearchMatches(strings.searchKindLabel(searchKind), submittedSearchQuery)
-                                    }
-                                    RepoListTab.STARRED -> strings.noStarredRepos
-                                    RepoListTab.MINE -> strings.noReposFound
-                                },
+                                text = if (activeTab == RepoListTab.MINE) strings.noReposFound else strings.noStarredRepos,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-
-                    pageTab == RepoListTab.SEARCH && submittedSearchQuery.isBlank() -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding(legacyBottom = 84.dp)),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(
-                                items = pageTrendingRepos,
-                                key = { "trending_${it.id}" },
-                                contentType = { "repo_summary" }
-                            ) { repo ->
-                                RepoSummaryCard(repo = repo, onClick = { onSelectRepo(repo) })
-                            }
-                        }
-                    }
-
-                    pageTab == RepoListTab.SEARCH && searchKind == GlobalSearchKind.ISSUES_PRS -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding(legacyBottom = 84.dp)),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(
-                                items = pageIssueHits,
-                                key = { "issue_${it.id}" },
-                                contentType = { "issue_search_hit" }
-                            ) { item ->
-                                SearchIssuePullCard(
-                                    item = item,
-                                    onOpenUser = onSelectUser,
-                                    onClick = {
-                                        onSelectIssuePull(
-                                            IssuePullTarget(
-                                                owner = item.repoOwner,
-                                                repo = item.repoName,
-                                                number = item.number,
-                                                hintTitle = item.title,
-                                                kindHint = item.kind
-                                            )
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    pageTab == RepoListTab.SEARCH && searchKind == GlobalSearchKind.CODE -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding(legacyBottom = 84.dp)),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(
-                                items = pageCodeHits,
-                                key = { "${it.repoFullName}:${it.path}:${it.sha}" },
-                                contentType = { "code_search_hit" }
-                            ) { hit ->
-                                CodeSearchHitCard(hit = hit, onClick = { onSelectCodeHit(hit) })
-                            }
-                        }
-                    }
-
-                    pageTab == RepoListTab.SEARCH && searchKind == GlobalSearchKind.USERS -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding(legacyBottom = 84.dp)),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(
-                                items = pageUserHits,
-                                key = { "user_${it.login}" },
-                                contentType = { "user_search_hit" }
-                            ) { user ->
-                                SearchUserCard(user = user, onClick = { onSelectUser(user.login) })
-                            }
-                        }
-                    }
-
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding(legacyBottom = 84.dp)),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                top = 8.dp,
+                                end = 16.dp,
+                                bottom = rememberMaxxingDockBottomPadding(legacyBottom = 84.dp)
+                            ),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(
-                                items = pageRepos,
+                                items = currentRepos,
                                 key = { it.id },
                                 contentType = { "repo_summary" }
                             ) { repo ->
                                 RepoSummaryCard(repo = repo, onClick = { onSelectRepo(repo) })
                             }
-                            if (isPageActive && pageTab == RepoListTab.STARRED && hasMoreStarred) {
+                            if (activeTab == RepoListTab.MINE && hasMoreMyRepos) {
+                                item(key = "my_repos_load_more", contentType = "load_more") {
+                                    val requestFilter = filter
+                                    val requestSort = sort
+                                    LaunchedEffect(currentRepos.size, hasMoreMyRepos, requestFilter, requestSort, myLoadMoreNonce) {
+                                        if (myLoadMoreError == null && !isLoadingMoreMyRepos && hasMoreMyRepos) {
+                                            isLoadingMoreMyRepos = true
+                                            container.repository.loadMoreViewerRepositories(requestFilter, requestSort)
+                                                .onSuccess { updated ->
+                                                    if (activeTab == RepoListTab.MINE && filter == requestFilter && sort == requestSort) {
+                                                        myRepos = updated
+                                                        hasMoreMyRepos = container.repository.hasMoreViewerRepositories(requestFilter, requestSort)
+                                                    }
+                                                }
+                                                .onFailure { err ->
+                                                    if (activeTab == RepoListTab.MINE && filter == requestFilter && sort == requestSort) {
+                                                        val msg = strings.errorMessage(err, strings.failedLoadRepos)
+                                                        myLoadMoreError = msg
+                                                        onMessage(msg)
+                                                    }
+                                                }
+                                            isLoadingMoreMyRepos = false
+                                        }
+                                    }
+                                    if (myLoadMoreError != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = myLoadMoreError.orEmpty(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            TextButton(onClick = {
+                                                myLoadMoreError = null
+                                                myLoadMoreNonce++
+                                            }) {
+                                                Text(strings.retry)
+                                            }
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            MaxxingWavyProgress()
+                                        }
+                                    }
+                                }
+                            }
+                            if (activeTab == RepoListTab.STARRED && hasMoreStarred) {
                                 item(key = "starred_load_more", contentType = "load_more") {
-                                    LaunchedEffect(pageRepos.size, hasMoreStarred) {
+                                    LaunchedEffect(currentRepos.size, hasMoreStarred) {
                                         if (!isLoadingMoreStarred && hasMoreStarred) {
                                             isLoadingMoreStarred = true
                                             container.repository.loadMoreStarredRepositories()
                                                 .onSuccess { updated ->
-                                                    if (activeTab == RepoListTab.STARRED) {
-                                                        repos = updated
-                                                    }
+                                                    starredRepos = updated
                                                     hasMoreStarred = container.repository.hasMoreStarredRepositories()
-                                                }
-                                                .onFailure {
-                                                    hasMoreStarred = false
                                                 }
                                             isLoadingMoreStarred = false
                                         }
@@ -1011,70 +742,38 @@ private fun RepoListPane(
                     }
                 }
             }
-            if (expressiveUiEnabled) {
-                MaxxingExpressiveTabContent(
-                    targetState = activeTab,
-                    indexOf = { RepoListTab.entries.indexOf(it) },
-                    modifier = Modifier.fillMaxSize(),
-                    content = repoListTabBody
-                )
-            } else {
-                MaxxingSwipeableTabPager(
-                    tabs = RepoListTab.entries,
-                    selectedTab = activeTab,
-                    onSelectTab = { activeTab = it },
-                    modifier = Modifier.fillMaxSize(),
-                    content = repoListTabBody
-                )
-            }
         }
-    }
+
         if (expressiveUiEnabled) {
-            val repoTabPillLabel = when (activeTab) {
+            val activeLabel = when (activeTab) {
                 RepoListTab.MINE -> strings.repoTabMine
                 RepoListTab.STARRED -> strings.repoTabStarred
-                RepoListTab.SEARCH -> strings.repoTabExplore
             }
             MaxxingDockExpandableHost(
-                expanded = listFilterExpanded,
-                onDismiss = { listFilterExpanded = false },
+                expanded = dockTrayExpanded,
+                onDismiss = { dockTrayExpanded = false },
                 visible = showBottomDock,
                 topBar = { compact ->
                     MaxxingDockThreeSlotBar(
                         onBack = {
-                            when {
-                                listFilterExpanded -> listFilterExpanded = false
-                                activeTab == RepoListTab.SEARCH -> activeTab = RepoListTab.MINE
-                                else -> onBack()
-                            }
+                            if (dockTrayExpanded) dockTrayExpanded = false else onBack()
                         },
                         compact = compact,
                         centerContent = {
                             MaxxingDockPillButton(
-                                label = repoTabPillLabel,
+                                label = activeLabel,
                                 expandable = true,
-                                expanded = listFilterExpanded,
-                                onClick = { listFilterExpanded = !listFilterExpanded }
+                                expanded = dockTrayExpanded,
+                                onClick = { dockTrayExpanded = !dockTrayExpanded }
                             )
                         },
                         rightContent = {
                             MaxxingDockCircleButton(
                                 icon = Lucide.Search,
-                                contentDescription = strings.repoTabExplore,
-                                containerColor = if (activeTab == RepoListTab.SEARCH) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                contentColor = if (activeTab == RepoListTab.SEARCH) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
+                                contentDescription = strings.searchAction,
                                 onClick = {
-                                    listFilterExpanded = false
-                                    activeTab = RepoListTab.SEARCH
-                                    headerTracker.expand()
+                                    dockTrayExpanded = false
+                                    onOpenSearch()
                                 }
                             )
                         }
@@ -1084,23 +783,21 @@ private fun RepoListPane(
                     MaxxingDockConnectedPillGroup(
                         items = RepoListTab.entries,
                         selectedPredicate = { activeTab == it },
-                        labelProvider = { tab ->
-                            when (tab) {
+                        labelProvider = {
+                            when (it) {
                                 RepoListTab.MINE -> strings.repoTabMine
                                 RepoListTab.STARRED -> strings.repoTabStarred
-                                RepoListTab.SEARCH -> strings.repoTabExplore
                             }
                         },
-                        iconProvider = { tab ->
-                            when (tab) {
+                        iconProvider = {
+                            when (it) {
                                 RepoListTab.MINE -> Lucide.FolderGit2
                                 RepoListTab.STARRED -> MaxxingFilledIcons.Star
-                                RepoListTab.SEARCH -> Lucide.Compass
                             }
                         },
                         onSelect = { tab ->
                             activeTab = tab
-                            listFilterExpanded = false
+                            dockTrayExpanded = false
                         },
                         fillEqualWidth = true
                     )
@@ -1193,8 +890,24 @@ private fun RepoListPane(
     }
 }
 
+private fun repoListFilterLabel(strings: AppStrings, filter: RepoListFilter): String = when (filter) {
+    RepoListFilter.ALL -> strings.repoFilterAll
+    RepoListFilter.OWNER -> strings.repoFilterOwner
+    RepoListFilter.MEMBER -> strings.repoFilterMember
+    RepoListFilter.PUBLIC -> strings.repoFilterPublic
+    RepoListFilter.PRIVATE -> strings.repoFilterPrivate
+    RepoListFilter.FORKS -> strings.repoFilterForks
+}
+
+private fun repoListSortLabel(strings: AppStrings, sort: RepoListSort): String = when (sort) {
+    RepoListSort.UPDATED -> strings.repoSortUpdated
+    RepoListSort.CREATED -> strings.repoSortCreated
+    RepoListSort.PUSHED -> strings.repoSortPushed
+    RepoListSort.NAME -> strings.repoSortName
+}
+
 @Composable
-private fun SearchIssuePullCard(
+internal fun SearchIssuePullCard(
     item: IssueOrPullSummary,
     onOpenUser: (String) -> Unit,
     onClick: () -> Unit
@@ -1274,7 +987,7 @@ private fun SearchIssuePullCard(
 }
 
 @Composable
-private fun CodeSearchHitCard(
+internal fun CodeSearchHitCard(
     hit: CodeSearchHit,
     onClick: () -> Unit
 ) {
@@ -1324,7 +1037,7 @@ private fun CodeSearchHitCard(
 }
 
 @Composable
-private fun SearchUserCard(
+internal fun SearchUserCard(
     user: UserSummary,
     onClick: () -> Unit
 ) {

@@ -3,6 +3,10 @@
 A fast, custom **GitHub client** built with **Kotlin Multiplatform (KMP)** and **Compose Multiplatform**, targeting **Android**, **iOS**, and **Linux Desktop**, powered by **Material 3 Expressive (MD3E)**.
 
 ## Features
+- **Four-tab PocketHub-style shell**: **Discover** (default) / **Repositories** / **Inbox** / **Me**, with Expressive per-page docks, predictive back, and transparent migration of legacy Home/Settings saved state.
+- **Multi-source Discover feed**: Trending / Featured / Following sections powered by GitHub Search, GitHub Trending API (custom URL), Komi Top Charts & Discover, OSS Insight, Hacker News Show HN, npm Registry, Lobsters, Reddit Top, and GitHub Events; per-tab source picker, custom HTTPS endpoints, language/time-range/star/archived/Komi filters, pinned & recent repos, and in-memory caching with mirror fallbacks.
+- **Repositories & global search**: My Repos / Starred with PocketHub-style filters (All/Owner/Member/Public/Private/Forks), sort options, and infinite scroll; global Repositories / Issues & PRs / Code / Users search opened from the top bar.
+- **Me hub**: Viewer profile card, contribution heatmap, Issue/PR workbench (Assigned / Mentioned / Created / Involved) with full Issues & PRs entry, accounts, Gists, Feed Sources, and all existing settings sections.
 - **GitHub OAuth Device Flow**: Zero-secret GitHub OAuth Device Flow (`https://github.com/login/device/code`) with a bundled default Client ID (`Ov23lihCAIZTj1Puaf9r`), external browser launch, one-click code copy, and adaptive polling (`slow_down` / `authorization_pending`). Custom OAuth Client IDs can also be configured optionally on the Sign-In or Settings screen.
 - **Platform-Native Secure Token Storage**:
   - **Android**: Hardware-backed Android Keystore AES-256-GCM encrypted session storage.
@@ -16,7 +20,7 @@ A fast, custom **GitHub client** built with **Kotlin Multiplatform (KMP)** and *
   - Inline unified Diff viewer and tap-to-open **full-screen Diff viewer** (word-wrap toggle, font size controls, prev/next file switching).
   - PR Review submission (`Approve` / `Request Changes` / `Comment`), Merge `SplitButton` (`Squash` / `Merge Commit` / `Rebase`), full-screen Markdown editor with live preview, and Issue creation with label selection/creation.
 - **Repositories, Profiles & Gists**:
-  - My Repos, Starred, Global Search (Repos / Issues & PRs / Code / Users), Branch & tag switcher, File Tree + syntax-highlighted Code Viewer, inline file create/edit/delete, and README Markdown rendering.
+  - My Repos (filters, sorting, infinite scroll), Starred, Branch & tag switcher, File Tree + syntax-highlighted Code Viewer, inline file create/edit/delete, and README Markdown rendering.
   - Star/Watch/Fork/Network/Share (`Copy URL`, system share, browser), open Issue/PR tab counts (`Issues (N)` / `PRs (M)`), Commits & Branch Compare, Actions & Job Logs, Releases, Discussions, Security alerts, Insights, User Profiles, and Gists.
 - **Android App Links (`github.com`)**:
   - Opens `https://github.com/...` repository, issue, PR, and user links directly in-app, with Settings shortcuts to unlink official GitHub Mobile and enable `github.com` link handling for `github-mobile-maxxing`.

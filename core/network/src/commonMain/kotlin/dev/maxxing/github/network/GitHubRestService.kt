@@ -28,6 +28,8 @@ import dev.maxxing.github.model.OrganizationSummary
 import dev.maxxing.github.model.PullFileChange
 import dev.maxxing.github.model.ReleaseAsset
 import dev.maxxing.github.model.ReleaseSummary
+import dev.maxxing.github.model.RepoListFilter
+import dev.maxxing.github.model.RepoListSort
 import dev.maxxing.github.model.RepoParentSummary
 import dev.maxxing.github.model.RepoPage
 import dev.maxxing.github.model.RepoSummary
@@ -1891,19 +1893,69 @@ class GitHubRestService(
         invalidateConditionalCachePrefix("starred_repos:")
     }
 
-    suspend fun fetchViewerRepositoriesRest(perPage: Int = 40): List<RepoSummary> = conditionalGet(
-        cacheKey = "viewer_repos:$perPage",
+    suspend fun fetchViewerRepositoriesRest(
+        perPage: Int = 40,
+        filter: RepoListFilter = RepoListFilter.ALL,
+        sort: RepoListSort = RepoListSort.UPDATED
+    ): List<RepoSummary> = conditionalGet(
+        cacheKey = "viewer_repos:$perPage:${filter.name}:${sort.name}",
         url = "$baseUrl/user/repos",
         buildRequest = {
-            parameter("sort", "updated")
-            parameter("direction", "desc")
+            parameter("sort", sort.apiValue)
+            parameter("direction", if (sort.ascending) "asc" else "desc")
             parameter("per_page", perPage)
+            when (filter) {
+                RepoListFilter.ALL -> Unit
+                RepoListFilter.OWNER -> parameter("affiliation", "owner")
+                RepoListFilter.MEMBER -> parameter("affiliation", "organization_member")
+                RepoListFilter.PUBLIC -> parameter("visibility", "public")
+                RepoListFilter.PRIVATE -> parameter("visibility", "private")
+                RepoListFilter.FORKS -> Unit
+            }
         }
     ) { res ->
         if (!res.status.isSuccess()) {
             throw GitHubApiException(res.status.value, "Failed to load repositories (${res.status.value})")
         }
-        res.bodyOrDefaultOnEmpty<List<RestRepoDto>> { emptyList() }.map { it.toRepoSummary() }
+        val repos = res.bodyOrDefaultOnEmpty<List<RestRepoDto>> { emptyList() }.map { it.toRepoSummary() }
+        if (filter == RepoListFilter.FORKS) repos.filter { it.isFork } else repos
+    }
+
+    /**
+     * Page-aware variant used for infinite scrolling and for continuing after the GraphQL first
+     * page. Follows GitHub's `Link: rel="next"` header; [page] is only consulted when [pageUrl] is null.
+     */
+    suspend fun fetchViewerRepositoriesRestPage(
+        pageUrl: String? = null,
+        page: Int? = null,
+        perPage: Int = 40,
+        filter: RepoListFilter = RepoListFilter.ALL,
+        sort: RepoListSort = RepoListSort.UPDATED
+    ): RepoPage {
+        val currentUrl = pageUrl ?: "$baseUrl/user/repos"
+        val res = httpClient.get(currentUrl) {
+            if (pageUrl == null) {
+                parameter("sort", sort.apiValue)
+                parameter("direction", if (sort.ascending) "asc" else "desc")
+                parameter("per_page", perPage)
+                if (page != null) parameter("page", page)
+                when (filter) {
+                    RepoListFilter.ALL -> Unit
+                    RepoListFilter.OWNER -> parameter("affiliation", "owner")
+                    RepoListFilter.MEMBER -> parameter("affiliation", "organization_member")
+                    RepoListFilter.PUBLIC -> parameter("visibility", "public")
+                    RepoListFilter.PRIVATE -> parameter("visibility", "private")
+                    RepoListFilter.FORKS -> Unit
+                }
+            }
+        }
+        if (!res.status.isSuccess()) {
+            throw GitHubApiException(res.status.value, "Failed to load repositories (${res.status.value})")
+        }
+        val raw = res.bodyOrDefaultOnEmpty<List<RestRepoDto>> { emptyList() }.map { it.toRepoSummary() }
+        val items = if (filter == RepoListFilter.FORKS) raw.filter { it.isFork } else raw
+        val nextUrl = parseNextLinkUrl(res.headers.getAll(HttpHeaders.Link).orEmpty(), baseUrl)
+        return RepoPage(items = items, nextCursor = nextUrl, hasNextPage = nextUrl != null)
     }
 
     suspend fun fetchStarredRepositoriesRestPage(
@@ -1950,10 +2002,18 @@ class GitHubRestService(
         return repos
     }
 
-    suspend fun searchRepositoriesRest(query: String, perPage: Int = 30): List<RepoSummary> {
+    suspend fun searchRepositoriesRest(
+        query: String,
+        perPage: Int = 30,
+        sort: String = "stars"
+    ): List<RepoSummary> {
+        val normalizedSort = when (sort) {
+            "forks", "updated", "stars" -> sort
+            else -> "stars"
+        }
         val res = httpClient.get("$baseUrl/search/repositories") {
             parameter("q", query)
-            parameter("sort", "stars")
+            parameter("sort", normalizedSort)
             parameter("order", "desc")
             parameter("per_page", perPage)
         }
