@@ -240,6 +240,9 @@ noTrendingFound,,No trending repositories found.,トレンドリポジトリが�
 noSearchMatches,String;String,"No {0} matched ""{1}"".",「{1}」に一致する結果はありません（検索対象: {0}）。,没有与“{1}”匹配的{0}。,沒有與“{1}”匹配的{0}。
 noStarredRepos,,No starred repositories found.,スター済みのリポジトリはありません。,未找到星标仓库。,未找到星標倉庫。
 noReposFound,,No repositories found.,リポジトリが見つかりません。,未找到仓库。,未找到倉庫。
+filterReposPlaceholder,,Filter repositories...,リポジトリを絞り込み...,筛选仓库...,篩選倉庫...
+noFilteredRepos,String,"No repositories matched ""{0}"".",「{0}」に一致するリポジトリはありません。,没有与“{0}”匹配的仓库。,沒有與“{0}”匹配的倉庫。
+starredFilterScanLimitReached,,Paused scanning starred repositories at the search limit.,スター済みリポジトリのスキャンを検索上限で一時停止しました。,扫描星标仓库已达到搜索上限，已暂停。,掃描星標倉庫已達到搜尋上限，已暫停。
 failedLoadTrending,,Failed to load trending repositories,トレンドリポジトリの読み込みに失敗しました,加载热门仓库失败,載入熱門倉庫失敗
 failedLoadRepos,,Failed to load repositories,リポジトリの読み込みに失敗しました,加载仓库失败,載入倉庫失敗
 failedLoadStarredRepos,,Failed to load starred repositories,スター済みリポジトリの読み込みに失敗しました,加载星标仓库失败,載入星標倉庫失敗
@@ -263,6 +266,16 @@ profileTabStarred,,Starred,スター済み,已星标,已星標
 profileTabActivity,,Activity,アクティビティ,动态,動態
 profileTabFollowers,,Followers,フォロワー,关注者,關注者
 profileTabFollowing,,Following,フォロー中,关注中,關注中
+profileFollowersCountOne,Int,{0} follower,フォロワー {0},{0} 关注者,{0} 關注者
+profileFollowersCountOther,Int,{0} followers,フォロワー {0},{0} 关注者,{0} 關注者
+profileFollowingCount,Int,{0} following,フォロー中 {0},{0} 关注中,{0} 關注中
+profileWebsiteLabel,,Website,ウェブサイト,网站,網站
+profileEmailLabel,,Email,メール,邮箱,電子郵件
+profileSendEmail,,Send email,メールを送信,发送邮件,傳送郵件
+profileEmailOpenFailed,,Couldn't open email app,メールアプリを開けませんでした,无法打开邮件应用,無法開啟郵件應用程式
+profileHighlightDeveloperProgram,,Developer Program Member,Developer Program メンバー,Developer Program 成员,Developer Program 成員
+profileHighlightCampusExpert,,Campus Expert,キャンパスエキスパート,校园专家,校園專家
+profileHighlightGitHubStar,,GitHub Star,GitHub スター,GitHub 之星,GitHub 之星
 noPublicRepos,,No public repositories.,公開リポジトリはありません。,暂无公开仓库。,暫無公開倉庫。
 noStarredReposProfile,,No starred repositories.,スター済みリポジトリはありません。,暂无星标仓库。,暫無星標倉庫。
 noRecentPublicActivity,,No recent public activity.,最近の公開アクティビティはありません。,暂无公开动态。,暫無公開動態。
@@ -618,6 +631,14 @@ issueDeleteCommentConfirm,String,Are you sure you want to delete this comment by
 issueCommentDeleted,,Deleted comment,コメントを削除しました,评论已删除,評論已刪除
 failedDeleteComment,,Failed to delete comment,コメントの削除に失敗しました,删除评论失败,刪除評論失敗
 editCommentDesc,,Edit comment,コメントを編集,编辑评论,編輯評論
+issueEditContentAction,,Edit title & body,タイトルと本文を編集,编辑标题与正文,編輯標題與內文
+issueEditIssueTitle,,Edit Issue,Issue を編集,编辑 Issue,編輯 Issue
+issueEditPullTitle,,Edit Pull Request,プルリクエストを編集,编辑拉取请求,編輯拉取請求
+issueEditBodyLabel,,Body (Markdown),本文 (Markdown),正文 (Markdown),內文 (Markdown)
+issueUpdatedMessage,,Issue updated,Issue を更新しました,Issue 已更新,Issue 已更新
+pullRequestUpdatedMessage,,Pull request updated,プルリクエストを更新しました,拉取请求已更新,拉取請求已更新
+failedUpdateIssue,,Failed to update issue,Issue の更新に失敗しました,更新 Issue 失败,更新 Issue 失敗
+failedUpdatePullRequest,,Failed to update pull request,プルリクエストの更新に失敗しました,更新拉取请求失败,更新拉取請求失敗
 deleteCommentDesc,,Delete comment,コメントを削除,删除评论,刪除評論
 issueRequestReviewersTitle,,Request Reviewers,レビューを依頼,请求审查,請求審查
 issueUsernameLabel,,GitHub username,GitHub ユーザー名,GitHub 用户名,GitHub 使用者名稱
@@ -1103,6 +1124,15 @@ reviewModeSyncError,,Failed to sync review state,レビュー進捗の同期に�
 reviewModePendingSaveError,,Failed to save pending comment,保留中コメントの保存に失敗しました,保存待处理评论失败,儲存待處理評論失敗
 reviewModePendingDeleteError,,Failed to delete pending comment,保留中コメントの削除に失敗しました,删除待处理评论失败,刪除待處理評論失敗
 reviewModePendingDiscardError,,Failed to discard pending review,保留中レビューの破棄に失敗しました,丢弃待处理审查失败,丟棄待處理審查失敗
+reviewModeReplyAction,,Reply,返信,回复,回覆
+reviewModeReplyTitle,,Reply to thread,スレッドに返信,回复讨论,回覆討論
+reviewModeResolveAction,,Resolve,解決,解决,解決
+reviewModeUnresolveAction,,Unresolve,解決を取り消す,取消解决,取消解決
+reviewModeReplyFailed,,Failed to reply,返信に失敗しました,回复失败,回覆失敗
+reviewModeThreadUpdateFailed,,Failed to update thread,スレッドの更新に失敗しました,更新讨论失败,更新討論失敗
+reviewModeReplyPosted,,Reply posted,返信しました,已回复,已回覆
+reviewModeThreadResolved,,Thread resolved,スレッドを解決しました,已解决讨论,已解決討論
+reviewModeThreadUnresolved,,Thread unresolved,解決を取り消しました,已取消解决,已取消解決
 reviewModeRenamedFrom,String,Renamed from {0},変更前: {0},重命名自 {0},重新命名自 {0}
 reviewModeSmartOrderNote,,Generated & deleted files placed at the end,自動生成・削除ファイルは末尾に配置されています,自动生成和已删除文件已置于末尾,自動生成和已刪除檔案已置於末尾
 reviewModeDiffCommentCount,Int,{0} comments,{0} 件のコメント,{0} 条评论,{0} 條評論

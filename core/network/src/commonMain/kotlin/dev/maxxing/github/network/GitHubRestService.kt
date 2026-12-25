@@ -24,7 +24,6 @@ import dev.maxxing.github.model.MilestoneSummary
 import dev.maxxing.github.model.NotificationReason
 import dev.maxxing.github.model.NotificationSubjectType
 import dev.maxxing.github.model.NotificationThread
-import dev.maxxing.github.model.OrganizationSummary
 import dev.maxxing.github.model.PullFileChange
 import dev.maxxing.github.model.ReleaseAsset
 import dev.maxxing.github.model.ReleaseSummary
@@ -562,13 +561,6 @@ private data class RestUserProfileDto(
     val type: String = "User",
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("html_url") val htmlUrl: String = ""
-)
-
-@Serializable
-private data class RestOrgDto(
-    val login: String,
-    @SerialName("avatar_url") val avatarUrl: String = "",
-    val description: String? = null
 )
 
 @Serializable
@@ -2052,10 +2044,11 @@ class GitHubRestService(
     }
 
     suspend fun fetchUserProfileRest(login: String): UserProfile {
-        val encodedLogin = login.trim().encodeURLPathPart()
+        val cleanLogin = login.trim().removePrefix("@")
+        val encodedLogin = cleanLogin.encodeURLPathPart()
         val res = httpClient.get("$baseUrl/users/$encodedLogin")
         if (!res.status.isSuccess()) {
-            throw GitHubApiException(res.status.value, "Failed to load user @$login (${res.status.value})")
+            throw GitHubApiException(res.status.value, "Failed to load user @$cleanLogin (${res.status.value})")
         }
         val dto = res.body<RestUserProfileDto>()
         val isOrg = dto.type.equals("Organization", ignoreCase = true)
@@ -2170,19 +2163,6 @@ class GitHubRestService(
             nextUrl = page.nextCursor
         }
         return repos
-    }
-
-    suspend fun fetchUserOrganizations(login: String): List<OrganizationSummary> {
-        val encodedLogin = login.trim().encodeURLPathPart()
-        val res = httpClient.get("$baseUrl/users/$encodedLogin/orgs") {
-            parameter("per_page", 30)
-        }
-        if (!res.status.isSuccess()) {
-            throw GitHubApiException(res.status.value, "Failed to load organizations (${res.status.value})")
-        }
-        return res.bodyOrDefaultOnEmpty<List<RestOrgDto>> { emptyList() }.map {
-            OrganizationSummary(login = it.login, avatarUrl = it.avatarUrl, description = it.description)
-        }
     }
 
     suspend fun fetchUserFollowers(login: String, perPage: Int = 40): List<UserSummary> {

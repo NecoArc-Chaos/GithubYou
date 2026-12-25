@@ -395,9 +395,11 @@ failedRerunWorkflow	ワークフローの再実行に失敗しました
 failedUpdateAssignees	アサインの更新に失敗しました
 failedUpdateComment	コメントの更新に失敗しました
 failedUpdateDraftState	下書き状態の更新に失敗しました
+failedUpdateIssue	Issue の更新に失敗しました
 failedUpdateLabel	ラベルの更新に失敗しました
 failedUpdateLabels	ラベルの更新に失敗しました
 failedUpdateMilestone	マイルストーンの更新に失敗しました
+failedUpdatePullRequest	プルリクエストの更新に失敗しました
 fallbackFontDesc	日本語・CJK やメインフォントに無い文字に使われます
 fallbackFontLabel	代替フォント
 fallbackFontRequiresAndroid10	Android 10 以降が必要です
@@ -498,6 +500,7 @@ fileStatusRenamed	名前変更
 fileUntitledName	ファイル
 filterNotificationsPlaceholder	通知を絞り込み...
 filterPullFilesPlaceholder	ファイル名で絞り込み...
+filterReposPlaceholder	リポジトリを絞り込み...
 follow	フォロー
 followScopeErrorHint	トークンに 'user:follow' スコープがない可能性があります。設定からサインアウトして、再度サインインしてください。
 followUpdateFailed	フォロー状態の更新に失敗しました
@@ -603,7 +606,11 @@ issueDetailTabChecks	チェック
 issueDetailTabFiles	変更ファイル
 issueDraftNoticeBody	マージは、レビュー可能にするまで拒否されます。
 issueDraftNoticeTitle	このプルリクエストはまだ下書きです
+issueEditBodyLabel	本文 (Markdown)
 issueEditCommentTitle	コメントを編集
+issueEditContentAction	タイトルと本文を編集
+issueEditIssueTitle	Issue を編集
+issueEditPullTitle	プルリクエストを編集
 issueLabelsCount	ラベル (7301)
 issueLabelsUpdated	ラベルを更新しました
 issueLoadingChecks	CI チェック結果を読み込み中...
@@ -648,6 +655,7 @@ issueSelectMilestoneTitle	マイルストーンを選択
 issueStateUpdateFailed	状態の更新に失敗しました
 issueSubmitAction	送信
 issueSubmitReviewTitle	PR レビューを送信
+issueUpdatedMessage	Issue を更新しました
 issueUsernameLabel	GitHub ユーザー名
 issuesAndPrsTitle	Issue と PR
 jobLogsErrorHttp	ログを取得できません（HTTP 7301）。repo スコープと、ログの保持期限が切れていないかを確認してください。
@@ -726,6 +734,7 @@ navMe	マイページ
 navRepos	リポジトリ
 newAction	新規
 noFileDiffs	このプルリクエストのファイル差分はありません。
+noFilteredRepos	「zqa1」に一致するリポジトリはありません。
 noFollowersYet	フォロワーはまだいません。
 noGistsFound	Gist が見つかりません。
 noIssuesOrPrsBodyAll	「zqa1」に一致する項目はありません。
@@ -823,16 +832,28 @@ primaryFontDesc	英数字や記号の表示に優先して使われます
 primaryFontLabel	メインフォント
 privateBadge	非公開
 privateRepo	非公開リポジトリ
+profileEmailLabel	メール
+profileEmailOpenFailed	メールアプリを開けませんでした
+profileFollowersCount	フォロワー 7301
+profileFollowersCountOne	フォロワー 7301
+profileFollowersCountOther	フォロワー 7301
+profileFollowingCount	フォロー中 7301
+profileHighlightCampusExpert	キャンパスエキスパート
+profileHighlightDeveloperProgram	Developer Program メンバー
+profileHighlightGitHubStar	GitHub スター
+profileSendEmail	メールを送信
 profileTabActivity	アクティビティ
 profileTabFollowers	フォロワー
 profileTabFollowing	フォロー中
 profileTabRepos	リポジトリ
 profileTabStarred	スター済み
+profileWebsiteLabel	ウェブサイト
 providerGitHub	GitHub
 providerLocal	ローカル
 providerOthers	その他
 providerUnsupportedFeature	zqa1 はこのプロバイダーでは利用できません。
 publicRepo	公開リポジトリ
+pullRequestUpdatedMessage	プルリクエストを更新しました
 reactedDesc	リアクション済み
 reactionConfused	困惑
 reactionEyes	注目
@@ -1041,6 +1062,11 @@ reviewModePendingUpdated	保留中のコメントを更新しました
 reviewModePostSingleAction	単発コメントを投稿
 reviewModePrevFileDesc	前のファイル
 reviewModeRenamedFrom	変更前: zqa1
+reviewModeReplyAction	返信
+reviewModeReplyFailed	返信に失敗しました
+reviewModeReplyPosted	返信しました
+reviewModeReplyTitle	スレッドに返信
+reviewModeResolveAction	解決
 reviewModeResolvedBadge	解決済み
 reviewModeSaveEditAction	コメントを更新
 reviewModeShowDiffAction	差分を表示
@@ -1053,8 +1079,12 @@ reviewModeSuggestedCodeLabel	提案するコード
 reviewModeSuggestionMode	変更提案
 reviewModeSuggestionNoteLabel	説明コメント（任意）
 reviewModeSyncError	レビュー進捗の同期に失敗しました
+reviewModeThreadResolved	スレッドを解決しました
+reviewModeThreadUnresolved	解決を取り消しました
+reviewModeThreadUpdateFailed	スレッドの更新に失敗しました
 reviewModeTitle	レビューモード
 reviewModeUnmarkViewed	未確認に戻す
+reviewModeUnresolveAction	解決を取り消す
 reviewModeUnviewedBadge	未確認
 reviewModeViewedBadge	確認済み
 reviewModeViewedCounter	確認済み 7301/7302
@@ -1143,6 +1173,7 @@ signInWithGitHubButton	GitHub でサインイン
 signOut	サインアウト
 star	スター
 starred	スター済み
+starredFilterScanLimitReached	スター済みリポジトリのスキャンを検索上限で一時停止しました。
 starredGist	Gist にスターを付けました
 stars	スター
 startingApp	zqa1 を起動中...

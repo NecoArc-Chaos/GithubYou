@@ -13,6 +13,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
@@ -154,11 +155,45 @@ class UserProfileTest {
                     status = HttpStatusCode.OK,
                     headers = headersOf(HttpHeaders.ContentType, "application/json")
                 )
-                "/users/alice/orgs" -> respond(
-                    content = """[{"login":"my-org","avatar_url":"https://a","description":"Org desc"}]""",
-                    status = HttpStatusCode.OK,
-                    headers = headersOf(HttpHeaders.ContentType, "application/json")
-                )
+                "/graphql" -> {
+                    val query = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                    val response = if (query.contains("organizations(")) {
+                        """
+                            {
+                              "data": {
+                                "user": {
+                                  "organizations": {
+                                    "pageInfo": { "hasNextPage": false, "endCursor": null },
+                                    "nodes": [
+                                      { "login": "my-org", "avatarUrl": "https://a", "description": "Org desc" },
+                                      { "login": "second-org", "avatarUrl": "https://b", "description": null }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                        """.trimIndent()
+                    } else {
+                        """
+                            {
+                              "data": {
+                                "user": {
+                                  "login": "alice",
+                                  "name": "Alice",
+                                  "viewerIsFollowing": $followingState,
+                                  "socialAccounts": { "nodes": [] }
+                                },
+                                "organization": null
+                              }
+                            }
+                        """.trimIndent()
+                    }
+                    respond(
+                        content = response,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json")
+                    )
+                }
                 "/users/alice/followers" -> respond(
                     content = """[{"login":"bob","avatar_url":"https://b","html_url":"https://github.com/bob"}]""",
                     status = HttpStatusCode.OK,
@@ -192,7 +227,10 @@ class UserProfileTest {
 
         assertEquals("alice/demo", repo.getUserRepositories("alice", isOrganization = false).getOrThrow()[0].fullName)
         assertEquals("my-org/org-sdk", repo.getUserRepositories("my-org", isOrganization = true).getOrThrow()[0].fullName)
-        assertEquals("my-org", repo.getUserOrganizations("alice").getOrThrow()[0].login)
+        assertEquals(
+            listOf("my-org", "second-org"),
+            repo.getUserOrganizations("alice").getOrThrow().map { it.login }
+        )
         assertEquals("bob", repo.getUserFollowers("alice").getOrThrow()[0].login)
         assertEquals("carol", repo.getUserFollowing("alice").getOrThrow()[0].login)
     }

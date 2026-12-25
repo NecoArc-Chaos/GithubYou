@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,6 +89,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,6 +106,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ArrowLeftRight
@@ -117,6 +128,7 @@ import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.EyeOff
 import com.composables.icons.lucide.File
 import com.composables.icons.lucide.FileCode
+import com.composables.icons.lucide.Flag
 import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.FolderGit2
@@ -134,6 +146,7 @@ import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Share2
+import com.composables.icons.lucide.ShieldAlert
 import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.Star
 import com.composables.icons.lucide.Tag
@@ -210,13 +223,375 @@ import dev.maxxing.github.ui.components.expressiveAnimateContentSize
 import dev.maxxing.github.ui.components.formatCompactCount
 import dev.maxxing.github.ui.components.parseHexColor
 import dev.maxxing.github.ui.components.rememberNormalizedMarkdownSections
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal enum class RepoListTab {
     MINE,
-    STARRED
+    STARRED,
+    // Kept for upstream local-filter helper contracts; the UI exposes search via the global search page.
+    SEARCH
+}
+
+internal val VisibleRepoListTabs = listOf(RepoListTab.MINE, RepoListTab.STARRED)
+
+internal fun filterRepoSummaries(
+    repos: List<RepoSummary>,
+    query: String
+): List<RepoSummary> {
+    val q = query.trim()
+    if (q.isEmpty()) return repos
+    return repos.filter { repo ->
+        repo.name.contains(q, ignoreCase = true) ||
+            repo.owner.contains(q, ignoreCase = true) ||
+            repo.fullName.contains(q, ignoreCase = true) ||
+            repo.description?.contains(q, ignoreCase = true) == true ||
+            repo.language?.contains(q, ignoreCase = true) == true
+    }
+}
+
+internal fun shouldShowLocalRepoFilter(isLocalFilterActive: Boolean, query: String): Boolean =
+    isLocalFilterActive || query.isNotEmpty()
+
+internal fun isRepoLocalFilterOpenForTab(
+    activeTab: RepoListTab,
+    isLocalFilterActive: Boolean,
+    query: String
+): Boolean = activeTab != RepoListTab.SEARCH && shouldShowLocalRepoFilter(isLocalFilterActive, query)
+
+internal fun repoLocalFilterCountLabel(
+    visibleCount: Int,
+    loadedCount: Int,
+    hasUnloadedPages: Boolean
+): String = if (hasUnloadedPages) "$visibleCount/$loadedCount+" else "$visibleCount/$loadedCount"
+
+internal const val REPO_LOCAL_FILTER_DEBOUNCE_MILLIS = 350L
+
+internal const val STARRED_FILTER_SCAN_MAX_PAGES = 10
+internal const val STARRED_FILTER_SCAN_MAX_REPOS = 500
+
+internal suspend fun awaitRepoLocalFilterQuerySettle(
+    rawQuery: String,
+    settledQuery: String
+): Boolean {
+    if (rawQuery == settledQuery) return false
+    delay(REPO_LOCAL_FILTER_DEBOUNCE_MILLIS)
+    return true
+}
+
+internal fun shouldRequestRepoLocalFilterFocus(
+    activeTab: RepoListTab,
+    pendingFocusTab: RepoListTab?,
+    isFilterVisible: Boolean,
+    isFieldAttached: Boolean
+): Boolean = pendingFocusTab != null &&
+    pendingFocusTab == activeTab &&
+    activeTab != RepoListTab.SEARCH &&
+    isFilterVisible &&
+    isFieldAttached
+
+internal enum class RepoListBackAction {
+    COLLAPSE_DOCK_TRAY,
+    DISMISS_LOCAL_FILTER,
+    RETURN_TO_MINE,
+    EXIT_TAB
+}
+
+internal fun repoListBackAction(
+    listFilterExpanded: Boolean,
+    localFilterOpen: Boolean,
+    activeTab: RepoListTab
+): RepoListBackAction = when {
+    listFilterExpanded -> RepoListBackAction.COLLAPSE_DOCK_TRAY
+    localFilterOpen -> RepoListBackAction.DISMISS_LOCAL_FILTER
+    activeTab == RepoListTab.SEARCH -> RepoListBackAction.RETURN_TO_MINE
+    else -> RepoListBackAction.EXIT_TAB
+}
+
+internal enum class RepoLocalFilterEmptyMode {
+    NONE,
+    LOADING_MORE_STARRED,
+    RETRY_MORE_STARRED,
+    RETRY_STARRED_REFRESH,
+    SCAN_LIMIT_REACHED,
+    NO_MATCHES
+}
+
+internal fun repoLocalFilterEmptyMode(
+    pageTab: RepoListTab,
+    isPageActive: Boolean,
+    filterActive: Boolean,
+    hasLoadedRepos: Boolean,
+    filteredReposEmpty: Boolean,
+    hasMoreStarred: Boolean,
+    starredPageLoadFailed: Boolean = false,
+    starredScanLimitReached: Boolean = false,
+    starredRefreshFailed: Boolean = false
+): RepoLocalFilterEmptyMode {
+    if (pageTab == RepoListTab.SEARCH || !filterActive || !hasLoadedRepos || !filteredReposEmpty) {
+        return RepoLocalFilterEmptyMode.NONE
+    }
+    if (pageTab == RepoListTab.STARRED && isPageActive) {
+        return when {
+            starredRefreshFailed -> RepoLocalFilterEmptyMode.RETRY_STARRED_REFRESH
+            starredPageLoadFailed -> RepoLocalFilterEmptyMode.RETRY_MORE_STARRED
+            starredScanLimitReached -> RepoLocalFilterEmptyMode.SCAN_LIMIT_REACHED
+            hasMoreStarred -> RepoLocalFilterEmptyMode.LOADING_MORE_STARRED
+            else -> RepoLocalFilterEmptyMode.NO_MATCHES
+        }
+    }
+    return RepoLocalFilterEmptyMode.NO_MATCHES
+}
+
+internal fun shouldAutoLoadNextStarredPage(
+    scanEnabled: Boolean,
+    state: RepoStarredPaginationState
+): Boolean = scanEnabled &&
+    state.hasMore &&
+    !state.isLoadingMore &&
+    !state.loadFailed &&
+    !state.isReloading &&
+    !state.scanLimitReached &&
+    !state.refreshFailed
+
+internal fun shouldAutoScanStarredFilter(
+    scanEnabled: Boolean,
+    rawQuery: String,
+    settledQuery: String,
+    filteredReposEmpty: Boolean,
+    state: RepoStarredPaginationState
+): Boolean = scanEnabled &&
+    rawQuery == settledQuery &&
+    filteredReposEmpty &&
+    shouldAutoLoadNextStarredPage(scanEnabled = true, state = state)
+
+internal data class RepoStarredPaginationState(
+    val hasMore: Boolean = false,
+    val loadFailed: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val isReloading: Boolean = false,
+    val refreshFailed: Boolean = false,
+    val dataGeneration: Int = 0,
+    val loadGeneration: Int = 0,
+    val scanPages: Int = 0,
+    val scanRepos: Int = 0,
+    val scanLimitReached: Boolean = false
+) {
+    fun startReload(): RepoStarredPaginationState = copy(
+        dataGeneration = dataGeneration + 1,
+        loadFailed = false,
+        isReloading = true,
+        refreshFailed = false,
+        scanPages = 0,
+        scanRepos = 0,
+        scanLimitReached = false
+    )
+
+    fun finishReload(
+        generation: Int,
+        hasMore: Boolean? = null,
+        refreshFailed: Boolean = false
+    ): RepoStarredPaginationState =
+        if (generation != dataGeneration) {
+            this
+        } else {
+            copy(
+                hasMore = hasMore ?: this.hasMore,
+                loadFailed = false,
+                isReloading = false,
+                refreshFailed = refreshFailed
+            )
+        }
+
+    fun clearFailureForRetry(): RepoStarredPaginationState =
+        if (!loadFailed) {
+            this
+        } else {
+            copy(loadFailed = false, loadGeneration = loadGeneration + 1)
+        }
+
+    fun onFilterQueryChanged(): RepoStarredPaginationState = copy(
+        loadFailed = false,
+        loadGeneration = loadGeneration + 1,
+        scanPages = 0,
+        scanRepos = 0,
+        scanLimitReached = false
+    )
+
+    fun retryScanLimit(): RepoStarredPaginationState =
+        if (!scanLimitReached) {
+            this
+        } else {
+            copy(
+                scanPages = 0,
+                scanRepos = 0,
+                scanLimitReached = false,
+                loadGeneration = loadGeneration + 1
+            )
+        }
+
+    fun recordPageLoaded(
+        addedRepos: Int,
+        hasMoreAfter: Boolean,
+        enforceScanCap: Boolean
+    ): RepoStarredPaginationState {
+        val pages = scanPages + 1
+        val reposInScan = scanRepos + addedRepos.coerceAtLeast(0)
+        val stalled = addedRepos <= 0 && hasMoreAfter
+        val capReached = enforceScanCap && hasMoreAfter && (
+            pages >= STARRED_FILTER_SCAN_MAX_PAGES ||
+                reposInScan >= STARRED_FILTER_SCAN_MAX_REPOS
+            )
+        return copy(
+            hasMore = hasMoreAfter,
+            loadFailed = false,
+            scanPages = pages,
+            scanRepos = reposInScan,
+            scanLimitReached = stalled || capReached
+        )
+    }
+}
+
+internal suspend fun executeStarredPageLoad(
+    currentState: () -> RepoStarredPaginationState,
+    applyState: (RepoStarredPaginationState) -> Unit,
+    isActive: () -> Boolean,
+    enforceScanCap: Boolean = true,
+    loadPage: suspend () -> Result<List<RepoSummary>>,
+    readHasMore: () -> Boolean,
+    readRepoCount: () -> Int,
+    applyRepos: (List<RepoSummary>) -> Unit
+) {
+    val start = currentState()
+    if (
+        start.isLoadingMore ||
+        !start.hasMore ||
+        start.loadFailed ||
+        start.isReloading ||
+        start.scanLimitReached ||
+        start.refreshFailed
+    ) {
+        return
+    }
+    val dataGeneration = start.dataGeneration
+    applyState(start.copy(isLoadingMore = true))
+    try {
+        val result = try {
+            loadPage()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+        result
+            .onSuccess { updated ->
+                if (dataGeneration == currentState().dataGeneration && isActive()) {
+                    val countBefore = readRepoCount()
+                    val added = (updated.size - countBefore).coerceAtLeast(0)
+                    applyRepos(updated)
+                    applyState(
+                        currentState().recordPageLoaded(
+                            addedRepos = added,
+                            hasMoreAfter = readHasMore(),
+                            enforceScanCap = enforceScanCap
+                        )
+                    )
+                }
+            }
+            .onFailure {
+                if (dataGeneration == currentState().dataGeneration && isActive()) {
+                    applyState(currentState().copy(loadFailed = true))
+                }
+            }
+    } finally {
+        val latest = currentState()
+        applyState(
+            latest.copy(
+                isLoadingMore = false,
+                loadGeneration = latest.loadGeneration + 1
+            )
+        )
+    }
+}
+
+internal data class RepoListSearchAffordanceResult(
+    val activeTab: RepoListTab,
+    val isLocalFilterActive: Boolean,
+    val clearLocalFilter: Boolean,
+    val expandHeader: Boolean
+)
+
+internal fun onRepoListSearchAffordanceClick(
+    activeTab: RepoListTab,
+    isLocalFilterActive: Boolean
+): RepoListSearchAffordanceResult = when (activeTab) {
+    RepoListTab.SEARCH -> RepoListSearchAffordanceResult(
+        activeTab = RepoListTab.SEARCH,
+        isLocalFilterActive = false,
+        clearLocalFilter = false,
+        expandHeader = true
+    )
+    RepoListTab.MINE, RepoListTab.STARRED -> if (isLocalFilterActive) {
+        RepoListSearchAffordanceResult(
+            activeTab = activeTab,
+            isLocalFilterActive = false,
+            clearLocalFilter = true,
+            expandHeader = false
+        )
+    } else {
+        RepoListSearchAffordanceResult(
+            activeTab = activeTab,
+            isLocalFilterActive = true,
+            clearLocalFilter = false,
+            expandHeader = true
+        )
+    }
+}
+
+@Composable
+internal fun RepoLocalFilterField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearch: () -> Unit,
+    visibleCount: Int,
+    totalCount: Int,
+    focusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
+    hasUnloadedPages: Boolean = false,
+    onAttached: () -> Unit = {},
+    onDetached: () -> Unit = {}
+) {
+    val strings = appStrings()
+    DisposableEffect(Unit) {
+        onAttached()
+        onDispose { onDetached() }
+    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(strings.filterReposPlaceholder) },
+        leadingIcon = { Icon(Lucide.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        suffix = {
+            Text(
+                text = repoLocalFilterCountLabel(visibleCount, totalCount, hasUnloadedPages),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        },
+        trailingIcon = {
+            IconButton(onClick = onClear) {
+                Icon(Lucide.X, contentDescription = strings.clear, modifier = Modifier.size(16.dp))
+            }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        modifier = modifier.fillMaxWidth().focusRequester(focusRequester)
+    )
 }
 
 @Composable
@@ -227,19 +602,13 @@ internal fun RepoListTabRow(
 ) {
     val strings = appStrings()
     PrimaryTabRow(
-        selectedTabIndex = RepoListTab.entries.indexOf(activeTab).coerceAtLeast(0),
+        selectedTabIndex = VisibleRepoListTabs.indexOf(activeTab).coerceAtLeast(0),
         containerColor = Color.Transparent,
         modifier = modifier
     ) {
-        RepoListTab.entries.forEach { tab ->
-            val label = when (tab) {
-                RepoListTab.MINE -> strings.repoTabMine
-                RepoListTab.STARRED -> strings.repoTabStarred
-            }
-            val icon = when (tab) {
-                RepoListTab.MINE -> Lucide.FolderGit2
-                RepoListTab.STARRED -> MaxxingFilledIcons.Star
-            }
+        VisibleRepoListTabs.forEach { tab ->
+            val label = if (tab == RepoListTab.MINE) strings.repoTabMine else strings.repoTabStarred
+            val icon = if (tab == RepoListTab.MINE) Lucide.FolderGit2 else MaxxingFilledIcons.Star
             MaxxingIconLabelTab(
                 selected = activeTab == tab,
                 onClick = { onSelectTab(tab) },
@@ -343,10 +712,12 @@ fun ReposScreen(
         }
     }
 
+    val isListPaneVisible = isTabActive && repoStack.isEmpty() && selectedIssueTarget == null
     Box(modifier = Modifier.fillMaxSize()) {
         RepoListPane(
             container = container,
-            showBottomDock = isTabActive && repoStack.isEmpty() && selectedIssueTarget == null,
+            showBottomDock = isListPaneVisible,
+            isListPaneVisible = isListPaneVisible,
             onBack = onBack,
             onSelectRepo = { pushRepo(it) },
             onOpenSearch = onOpenSearch,
@@ -395,6 +766,7 @@ fun ReposScreen(
 private fun RepoListPane(
     container: AppContainer,
     showBottomDock: Boolean,
+    isListPaneVisible: Boolean,
     onBack: () -> Unit,
     onSelectRepo: (RepoSummary) -> Unit,
     onOpenSearch: () -> Unit,
@@ -404,23 +776,51 @@ private fun RepoListPane(
     val strings = appStrings()
     val expressiveUiEnabled = LocalExpressiveUiEnabled.current
     val scope = rememberCoroutineScope()
-    val providerCapabilities = remember(container) { container.repository.activeCapabilities() }
+    val focusManager = LocalFocusManager.current
+    val localFilterFocusRequester = remember { FocusRequester() }
+    val headerTracker = remember { RepoHeaderCollapseTracker() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isLifecycleResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isLifecycleResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var activeTab by remember { mutableStateOf(RepoListTab.MINE) }
     var filter by remember { mutableStateOf(RepoListFilter.ALL) }
     var sort by remember { mutableStateOf(RepoListSort.UPDATED) }
-    var myRepos by remember { mutableStateOf(container.repository.peekViewerRepositories().orEmpty()) }
-    var starredRepos by remember { mutableStateOf(container.repository.peekStarredRepositories().orEmpty()) }
-    var isLoading by remember { mutableStateOf(myRepos.isEmpty()) }
+    var repos by remember { mutableStateOf(container.repository.peekViewerRepositories().orEmpty()) }
+    var isLoading by remember { mutableStateOf(repos.isEmpty()) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var requestSeq by remember { mutableStateOf(0) }
-    var isLoadingMoreStarred by remember { mutableStateOf(false) }
-    var hasMoreStarred by remember { mutableStateOf(container.repository.hasMoreStarredRepositories()) }
-    var isLoadingMoreMyRepos by remember { mutableStateOf(false) }
+    var starredPagination by remember {
+        mutableStateOf(
+            RepoStarredPaginationState(
+                hasMore = container.repository.hasMoreStarredRepositories()
+            )
+        )
+    }
     var hasMoreMyRepos by remember { mutableStateOf(false) }
+    var isLoadingMoreMyRepos by remember { mutableStateOf(false) }
     var myLoadMoreError by remember { mutableStateOf<String?>(null) }
     var myLoadMoreNonce by remember { mutableStateOf(0) }
+    var mineFilterQuery by remember { mutableStateOf("") }
+    var starredFilterQuery by remember { mutableStateOf("") }
+    var isLocalFilterActive by remember { mutableStateOf(false) }
+    var pendingLocalFilterFocusTab by remember { mutableStateOf<RepoListTab?>(null) }
+    var isLocalFilterFieldAttached by remember { mutableStateOf(false) }
+    var settledStarredFilterQuery by remember { mutableStateOf("") }
+    var listFilterExpanded by remember { mutableStateOf(false) }
 
     var showCreateRepoDialog by remember { mutableStateOf(false) }
     var newRepoName by remember { mutableStateOf("") }
@@ -428,89 +828,214 @@ private fun RepoListPane(
     var newRepoPrivate by remember { mutableStateOf(false) }
     var newRepoAutoInit by remember { mutableStateOf(true) }
     var createRepoBusy by remember { mutableStateOf(false) }
-    var dockTrayExpanded by remember { mutableStateOf(false) }
+
+    val localFilterQuery = when (activeTab) {
+        RepoListTab.MINE -> mineFilterQuery
+        RepoListTab.STARRED -> starredFilterQuery
+        else -> ""
+    }
+    val localFilterVisible = isRepoLocalFilterOpenForTab(activeTab, isLocalFilterActive, localFilterQuery)
+    val hasUnloadedPages = when (activeTab) {
+        RepoListTab.MINE -> hasMoreMyRepos
+        RepoListTab.STARRED -> starredPagination.hasMore
+        else -> false
+    }
+    val localFilteredRepos = remember(repos, activeTab, localFilterQuery) {
+        if (activeTab == RepoListTab.SEARCH) repos else filterRepoSummaries(repos, localFilterQuery)
+    }
+    val headerNestedScroll = remember(headerTracker) {
+        headerTracker.toNestedScrollConnection { !localFilterVisible }
+    }
+    val showExpandedHeader = !headerTracker.isCollapsed || localFilterVisible
+    val headerVerticalPadding by animateDpAsState(
+        if (showExpandedHeader) MaxxingTopHeaderDefaults.ExpandedVerticalPadding
+        else MaxxingTopHeaderDefaults.CollapsedVerticalPadding
+    )
+
+    fun setLocalFilterQuery(tab: RepoListTab, value: String) {
+        when (tab) {
+            RepoListTab.MINE -> mineFilterQuery = value
+            RepoListTab.STARRED -> starredFilterQuery = value
+            else -> Unit
+        }
+    }
+
+    fun selectRepoListTab(tab: RepoListTab) {
+        if (tab == RepoListTab.SEARCH || tab == activeTab) return
+        pendingLocalFilterFocusTab = null
+        isLocalFilterActive = false
+        focusManager.clearFocus()
+        activeTab = tab
+    }
+
+    LaunchedEffect(activeTab) {
+        headerTracker.expand()
+        isLocalFilterActive = false
+        pendingLocalFilterFocusTab = null
+        focusManager.clearFocus()
+    }
+
+    LaunchedEffect(activeTab, pendingLocalFilterFocusTab, localFilterVisible, isLocalFilterFieldAttached) {
+        if (
+            shouldRequestRepoLocalFilterFocus(
+                activeTab = activeTab,
+                pendingFocusTab = pendingLocalFilterFocusTab,
+                isFilterVisible = localFilterVisible,
+                isFieldAttached = isLocalFilterFieldAttached
+            )
+        ) {
+            pendingLocalFilterFocusTab = null
+            localFilterFocusRequester.requestFocus()
+        }
+    }
+
+    LaunchedEffect(starredFilterQuery) {
+        if (awaitRepoLocalFilterQuerySettle(starredFilterQuery, settledStarredFilterQuery)) {
+            settledStarredFilterQuery = starredFilterQuery
+            starredPagination = starredPagination.onFilterQueryChanged()
+        }
+    }
 
     fun loadRepos(forceRefresh: Boolean) {
         val targetTab = activeTab
         val targetFilter = filter
         val targetSort = sort
-        val seq = ++requestSeq
+        if (targetTab == RepoListTab.SEARCH) return
+        val currentSeq = ++requestSeq
         errorMsg = null
         myLoadMoreError = null
         if (targetTab == RepoListTab.MINE) {
             val isDefaultQuery = targetFilter == RepoListFilter.ALL && targetSort == RepoListSort.UPDATED
             val cached = if (isDefaultQuery) container.repository.peekViewerRepositories() else null
             if (cached != null) {
-                myRepos = cached
+                repos = cached
                 isLoading = false
-            } else if (myRepos.isEmpty() || !isDefaultQuery) {
+            } else {
+                repos = emptyList()
                 isLoading = true
             }
+            if (forceRefresh) isRefreshing = true
             hasMoreMyRepos = container.repository.hasMoreViewerRepositories(targetFilter, targetSort)
-            isRefreshing = forceRefresh && myRepos.isNotEmpty()
             scope.launch {
-                container.repository.getViewerRepositories(
+                val result = container.repository.getViewerRepositories(
                     forceRefresh = forceRefresh,
                     filter = targetFilter,
                     sort = targetSort
-                ).onSuccess { loaded ->
-                    if (seq != requestSeq || activeTab != targetTab || filter != targetFilter || sort != targetSort) return@onSuccess
-                    myRepos = loaded
+                )
+                if (requestSeq != currentSeq || activeTab != targetTab || filter != targetFilter || sort != targetSort) {
+                    return@launch
+                }
+                result.onSuccess { loaded ->
+                    repos = loaded
                     hasMoreMyRepos = container.repository.hasMoreViewerRepositories(targetFilter, targetSort)
                     isLoading = false
                     isRefreshing = false
                     if (container.repository.peekStarredRepositories() == null) {
                         scope.launch {
                             container.repository.getStarredRepositories(forceRefresh = false)
-                                .onSuccess { starred ->
-                                    starredRepos = starred
-                                    hasMoreStarred = container.repository.hasMoreStarredRepositories()
-                                }
                         }
                     }
-                }.onFailure {
-                    if (seq != requestSeq || activeTab != targetTab || filter != targetFilter || sort != targetSort) {
-                        return@onFailure
-                    }
-                    val msg = strings.errorMessage(it, strings.failedLoadRepos)
-                    errorMsg = msg
+                }.onFailure { err ->
+                    errorMsg = strings.errorMessage(err, strings.failedLoadRepos)
                     isLoading = false
                     isRefreshing = false
-                    if (forceRefresh) onMessage(msg)
+                    if (forceRefresh) onMessage(errorMsg ?: strings.failedLoadRepos)
                 }
             }
         } else {
+            val nextPagination = starredPagination.startReload()
+            starredPagination = nextPagination
+            val reloadGeneration = nextPagination.dataGeneration
             val cached = container.repository.peekStarredRepositories()
             if (cached != null) {
-                starredRepos = cached
+                repos = cached
                 isLoading = false
-            } else if (starredRepos.isEmpty()) {
+            } else {
+                repos = emptyList()
                 isLoading = true
             }
-            isRefreshing = forceRefresh && starredRepos.isNotEmpty()
+            if (forceRefresh) isRefreshing = true
             scope.launch {
-                container.repository.getStarredRepositories(forceRefresh = forceRefresh)
-                    .onSuccess { loaded ->
-                        if (seq != requestSeq || activeTab != targetTab) return@onSuccess
-                        starredRepos = loaded
-                        hasMoreStarred = container.repository.hasMoreStarredRepositories()
-                        isLoading = false
-                        isRefreshing = false
-                        if (container.repository.peekViewerRepositories() == null) {
-                            scope.launch {
-                                container.repository.getViewerRepositories(forceRefresh = false)
-                                    .onSuccess { myRepos = it }
-                            }
-                        }
-                    }.onFailure {
-                        if (seq != requestSeq || activeTab != targetTab) return@onFailure
-                        val msg = strings.errorMessage(it, strings.failedLoadStarredRepos)
-                        errorMsg = msg
-                        isLoading = false
-                        isRefreshing = false
-                        if (forceRefresh) onMessage(msg)
+                val result = container.repository.getStarredRepositories(forceRefresh = forceRefresh)
+                if (requestSeq != currentSeq || activeTab != targetTab) {
+                    if (reloadGeneration == starredPagination.dataGeneration) {
+                        starredPagination = starredPagination.finishReload(reloadGeneration)
                     }
+                    return@launch
+                }
+                result.onSuccess { loaded ->
+                    repos = loaded
+                    starredPagination = starredPagination.finishReload(
+                        generation = reloadGeneration,
+                        hasMore = container.repository.hasMoreStarredRepositories()
+                    )
+                    isLoading = false
+                    isRefreshing = false
+                    if (container.repository.peekViewerRepositories() == null) {
+                        scope.launch {
+                            container.repository.getViewerRepositories(forceRefresh = false)
+                        }
+                    }
+                }.onFailure { err ->
+                    errorMsg = strings.errorMessage(err, strings.failedLoadStarredRepos)
+                    starredPagination = starredPagination.finishReload(
+                        generation = reloadGeneration,
+                        refreshFailed = true
+                    )
+                    isLoading = false
+                    isRefreshing = false
+                    if (forceRefresh) onMessage(errorMsg ?: strings.failedLoadStarredRepos)
+                }
             }
+        }
+    }
+
+    fun loadNextStarredPage(enforceScanCap: Boolean) {
+        val state = starredPagination
+        if (
+            state.isLoadingMore ||
+            !state.hasMore ||
+            state.loadFailed ||
+            state.isReloading ||
+            state.scanLimitReached ||
+            state.refreshFailed
+        ) {
+            return
+        }
+        scope.launch {
+            executeStarredPageLoad(
+                currentState = { starredPagination },
+                applyState = { starredPagination = it },
+                isActive = {
+                    activeTab == RepoListTab.STARRED && isListPaneVisible && isLifecycleResumed
+                },
+                enforceScanCap = enforceScanCap,
+                loadPage = { container.repository.loadMoreStarredRepositories() },
+                readHasMore = { container.repository.hasMoreStarredRepositories() },
+                readRepoCount = { repos.size },
+                applyRepos = { repos = it }
+            )
+        }
+    }
+
+    fun loadNextMyRepoPage() {
+        if (isLoadingMoreMyRepos || !hasMoreMyRepos || myLoadMoreError != null) return
+        val targetFilter = filter
+        val targetSort = sort
+        isLoadingMoreMyRepos = true
+        scope.launch {
+            val result = container.repository.loadMoreViewerRepositories(targetFilter, targetSort)
+            if (activeTab == RepoListTab.MINE && filter == targetFilter && sort == targetSort) {
+                result.onSuccess { updated ->
+                    repos = updated
+                    hasMoreMyRepos = container.repository.hasMoreViewerRepositories(targetFilter, targetSort)
+                }.onFailure { err ->
+                    val msg = strings.errorMessage(err, strings.failedLoadRepos)
+                    myLoadMoreError = msg
+                    onMessage(msg)
+                }
+            }
+            isLoadingMoreMyRepos = false
         }
     }
 
@@ -518,176 +1043,374 @@ private fun RepoListPane(
         loadRepos(forceRefresh = false)
     }
 
-    val currentRepos = if (activeTab == RepoListTab.MINE) myRepos else starredRepos
-    val hasCurrentItems = currentRepos.isNotEmpty()
+    fun clearLocalFilter(tab: RepoListTab) {
+        pendingLocalFilterFocusTab = null
+        setLocalFilterQuery(tab, "")
+        if (tab == RepoListTab.STARRED) {
+            settledStarredFilterQuery = ""
+            starredPagination = starredPagination.onFilterQueryChanged()
+        }
+        if (tab == activeTab) {
+            focusManager.clearFocus()
+            isLocalFilterActive = false
+        }
+    }
+
+    val clearLocalFilterForActiveTab: () -> Unit = { clearLocalFilter(activeTab) }
+    val localFilterBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = localFilterBackState,
+        isBackEnabled = isListPaneVisible && localFilterVisible,
+        onBackCompleted = { clearLocalFilterForActiveTab() }
+    )
+    val submitLocalFilterSearch: () -> Unit = {
+        focusManager.clearFocus()
+        if (localFilterQuery.isEmpty()) isLocalFilterActive = false
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(
+                    horizontal = MaxxingTopHeaderDefaults.HorizontalPadding,
+                    vertical = headerVerticalPadding
+                )
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MaxxingTopHeaderDefaults.TitleRowMinHeight),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = strings.repositoriesTitle,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = if (showExpandedHeader) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(Lucide.Search, contentDescription = strings.searchAction, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = { loadRepos(forceRefresh = true) }) {
-                        Icon(Lucide.RefreshCw, contentDescription = strings.refresh, modifier = Modifier.size(18.dp))
-                    }
-                    FilledTonalButton(
-                        onClick = { showCreateRepoDialog = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.newAction)
-                    }
-                }
-
-                if (expressiveUiEnabled) {
-                    MaxxingConnectedButtonGroup(
-                        options = RepoListTab.entries,
-                        selected = activeTab,
-                        onSelect = {
-                            activeTab = it
-                            dockTrayExpanded = false
-                        },
-                        labelProvider = {
-                            when (it) {
-                                RepoListTab.MINE -> strings.repoTabMine
-                                RepoListTab.STARRED -> strings.repoTabStarred
-                            }
-                        },
-                        iconProvider = {
-                            when (it) {
-                                RepoListTab.MINE -> Lucide.FolderGit2
-                                RepoListTab.STARRED -> MaxxingFilledIcons.Star
-                            }
+                    if (expressiveUiEnabled) {
+                        MaxxingHeaderIconButton(
+                            icon = Lucide.Search,
+                            contentDescription = strings.searchAction,
+                            onClick = onOpenSearch
+                        )
+                        MaxxingHeaderActionButton(
+                            label = strings.newAction,
+                            icon = Lucide.Plus,
+                            onClick = { showCreateRepoDialog = true }
+                        )
+                    } else {
+                        IconButton(onClick = onOpenSearch) {
+                            Icon(Lucide.Search, contentDescription = strings.searchAction, modifier = Modifier.size(18.dp))
                         }
-                    )
-                } else {
-                    RepoListTabRow(
-                        activeTab = activeTab,
-                        onSelectTab = { activeTab = it }
-                    )
-                }
-
-                if (activeTab == RepoListTab.MINE) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LazyRow(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        IconButton(onClick = { loadRepos(forceRefresh = true) }) {
+                            Icon(Lucide.RefreshCw, contentDescription = strings.refresh, modifier = Modifier.size(18.dp))
+                        }
+                        FilledTonalButton(
+                            onClick = { showCreateRepoDialog = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            items(RepoListFilter.entries, key = { it.name }) { option ->
-                                FilterChip(
-                                    selected = filter == option,
-                                    onClick = { filter = option },
-                                    label = { Text(repoListFilterLabel(strings, option)) }
+                            Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.newAction)
+                        }
+                    }
+                }
+                MaxxingCollapsibleSection(
+                    visible = showExpandedHeader && (!expressiveUiEnabled || localFilterVisible || activeTab == RepoListTab.MINE)
+                ) {
+                    Column {
+                        if (!expressiveUiEnabled) {
+                            Spacer(Modifier.height(MaxxingTopHeaderDefaults.TabBarTopSpacing))
+                            RepoListTabRow(
+                                activeTab = activeTab,
+                                onSelectTab = { selectRepoListTab(it) }
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            if (!localFilterVisible) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .clickable {
+                                            isLocalFilterActive = true
+                                            pendingLocalFilterFocusTab = activeTab
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            Lucide.Search,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = strings.filterReposPlaceholder,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = repoLocalFilterCountLabel(
+                                                    visibleCount = localFilteredRepos.size,
+                                                    loadedCount = repos.size,
+                                                    hasUnloadedPages = hasUnloadedPages
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                RepoLocalFilterField(
+                                    value = localFilterQuery,
+                                    onValueChange = { setLocalFilterQuery(activeTab, it) },
+                                    onClear = clearLocalFilterForActiveTab,
+                                    onSearch = submitLocalFilterSearch,
+                                    visibleCount = localFilteredRepos.size,
+                                    totalCount = repos.size,
+                                    focusRequester = localFilterFocusRequester,
+                                    hasUnloadedPages = hasUnloadedPages,
+                                    onAttached = { isLocalFilterFieldAttached = true },
+                                    onDetached = { isLocalFilterFieldAttached = false }
                                 )
                             }
                         }
-                        MaxxingDropdownSelector(
-                            options = RepoListSort.entries,
-                            selected = sort,
-                            onSelect = { sort = it },
-                            labelProvider = { repoListSortLabel(strings, it) }
-                        )
+                        if (expressiveUiEnabled && localFilterVisible) {
+                            Spacer(Modifier.height(6.dp))
+                            RepoLocalFilterField(
+                                value = localFilterQuery,
+                                onValueChange = { setLocalFilterQuery(activeTab, it) },
+                                onClear = clearLocalFilterForActiveTab,
+                                onSearch = submitLocalFilterSearch,
+                                visibleCount = localFilteredRepos.size,
+                                totalCount = repos.size,
+                                focusRequester = localFilterFocusRequester,
+                                hasUnloadedPages = hasUnloadedPages,
+                                onAttached = { isLocalFilterFieldAttached = true },
+                                onDetached = { isLocalFilterFieldAttached = false }
+                            )
+                        }
+                        if (activeTab == RepoListTab.MINE) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LazyRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(RepoListFilter.entries, key = { it.name }) { option ->
+                                        FilterChip(
+                                            selected = filter == option,
+                                            onClick = {
+                                                filter = option
+                                                myLoadMoreError = null
+                                            },
+                                            label = { Text(repoListFilterLabel(strings, option)) }
+                                        )
+                                    }
+                                }
+                                MaxxingDropdownSelector(
+                                    options = RepoListSort.entries,
+                                    selected = sort,
+                                    onSelect = {
+                                        sort = it
+                                        myLoadMoreError = null
+                                    },
+                                    labelProvider = { repoListSortLabel(strings, it) }
+                                )
+                            }
+                        }
                     }
                 }
-
-                if ((isLoading || isRefreshing) && hasCurrentItems) {
+                if ((isLoading || isRefreshing) && repos.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
                     MaxxingWavyProgress()
                 }
             }
 
             PullToRefreshBox(
-                isRefreshing = isRefreshing && hasCurrentItems,
+                isRefreshing = isRefreshing && repos.isNotEmpty(),
                 onRefresh = { loadRepos(forceRefresh = true) },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().imePadding().nestedScroll(headerNestedScroll)
             ) {
+                val pageFilterActive = localFilterQuery.isNotBlank()
+                val filterEmptyMode = repoLocalFilterEmptyMode(
+                    pageTab = activeTab,
+                    isPageActive = true,
+                    filterActive = pageFilterActive,
+                    hasLoadedRepos = repos.isNotEmpty(),
+                    filteredReposEmpty = localFilteredRepos.isEmpty(),
+                    hasMoreStarred = starredPagination.hasMore,
+                    starredPageLoadFailed = starredPagination.loadFailed,
+                    starredScanLimitReached = starredPagination.scanLimitReached,
+                    starredRefreshFailed = starredPagination.refreshFailed
+                )
+                val pageScanEnabled = isListPaneVisible && isLifecycleResumed
                 when {
-                    isLoading && !hasCurrentItems -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    isLoading && repos.isEmpty() -> {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(bottom = if (expressiveUiEnabled) MaxxingDockBottomInset else 0.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             MaxxingLoadingState(message = strings.loading)
                         }
                     }
-                    errorMsg != null && !hasCurrentItems -> {
-                        Column(
-                            modifier = Modifier.fillMaxSize().padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+
+                    errorMsg != null && repos.isEmpty() -> {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.ShieldAlert,
+                            title = errorMsg ?: strings.failedLoadRepos,
+                            actionLabel = strings.retry,
+                            onAction = { loadRepos(forceRefresh = true) },
+                            iconTint = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    filterEmptyMode == RepoLocalFilterEmptyMode.LOADING_MORE_STARRED -> {
+                        val autoScanEnabled = shouldAutoScanStarredFilter(
+                            scanEnabled = pageScanEnabled,
+                            rawQuery = localFilterQuery,
+                            settledQuery = settledStarredFilterQuery,
+                            filteredReposEmpty = true,
+                            state = starredPagination
+                        )
+                        LaunchedEffect(
+                            autoScanEnabled,
+                            repos.size,
+                            starredPagination.hasMore,
+                            starredPagination.loadGeneration,
+                            starredPagination.isReloading,
+                            starredPagination.dataGeneration
                         ) {
-                            Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.height(10.dp))
-                            Button(onClick = { loadRepos(forceRefresh = true) }) {
-                                Text(strings.retry)
+                            if (autoScanEnabled) {
+                                loadNextStarredPage(enforceScanCap = true)
                             }
                         }
-                    }
-                    !hasCurrentItems -> {
-                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (activeTab == RepoListTab.MINE) strings.noReposFound else strings.noStarredRepos,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(bottom = if (expressiveUiEnabled) MaxxingDockBottomInset else 0.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MaxxingLoadingState(message = strings.loadingResults)
                         }
                     }
+
+                    filterEmptyMode == RepoLocalFilterEmptyMode.RETRY_STARRED_REFRESH -> {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.ShieldAlert,
+                            title = errorMsg ?: strings.failedLoadStarredRepos,
+                            actionLabel = strings.retry,
+                            onAction = { loadRepos(forceRefresh = true) },
+                            iconTint = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    filterEmptyMode == RepoLocalFilterEmptyMode.RETRY_MORE_STARRED -> {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.ShieldAlert,
+                            title = strings.failedLoadStarredRepos,
+                            actionLabel = strings.retry,
+                            onAction = {
+                                starredPagination = starredPagination.clearFailureForRetry()
+                            },
+                            iconTint = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    filterEmptyMode == RepoLocalFilterEmptyMode.SCAN_LIMIT_REACHED -> {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.Search,
+                            title = strings.starredFilterScanLimitReached,
+                            actionLabel = strings.retry,
+                            onAction = {
+                                starredPagination = starredPagination.retryScanLimit()
+                            }
+                        )
+                    }
+
+                    filterEmptyMode == RepoLocalFilterEmptyMode.NO_MATCHES -> {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.Search,
+                            title = strings.noFilteredRepos(localFilterQuery.trim()),
+                            actionLabel = strings.clear,
+                            onAction = { clearLocalFilter(activeTab) }
+                        )
+                    }
+
+                    repos.isEmpty() -> {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.Folder,
+                            title = if (activeTab == RepoListTab.STARRED) strings.noStarredRepos else strings.noReposFound
+                        )
+                    }
+
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
-                                top = 8.dp,
+                                top = 16.dp,
                                 end = 16.dp,
                                 bottom = rememberMaxxingDockBottomPadding(legacyBottom = 84.dp)
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            if (activeTab == RepoListTab.STARRED && starredPagination.refreshFailed) {
+                                item(key = "starred_refresh_error", contentType = "error_banner") {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = errorMsg ?: strings.failedLoadStarredRepos,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(onClick = { loadRepos(forceRefresh = true) }) {
+                                                Text(strings.retry)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             items(
-                                items = currentRepos,
+                                items = localFilteredRepos,
                                 key = { it.id },
                                 contentType = { "repo_summary" }
                             ) { repo ->
                                 RepoSummaryCard(repo = repo, onClick = { onSelectRepo(repo) })
                             }
-                            if (activeTab == RepoListTab.MINE && hasMoreMyRepos) {
+                            if (activeTab == RepoListTab.MINE && hasMoreMyRepos && !pageFilterActive) {
                                 item(key = "my_repos_load_more", contentType = "load_more") {
-                                    val requestFilter = filter
-                                    val requestSort = sort
-                                    LaunchedEffect(currentRepos.size, hasMoreMyRepos, requestFilter, requestSort, myLoadMoreNonce) {
-                                        if (myLoadMoreError == null && !isLoadingMoreMyRepos && hasMoreMyRepos) {
-                                            isLoadingMoreMyRepos = true
-                                            container.repository.loadMoreViewerRepositories(requestFilter, requestSort)
-                                                .onSuccess { updated ->
-                                                    if (activeTab == RepoListTab.MINE && filter == requestFilter && sort == requestSort) {
-                                                        myRepos = updated
-                                                        hasMoreMyRepos = container.repository.hasMoreViewerRepositories(requestFilter, requestSort)
-                                                    }
-                                                }
-                                                .onFailure { err ->
-                                                    if (activeTab == RepoListTab.MINE && filter == requestFilter && sort == requestSort) {
-                                                        val msg = strings.errorMessage(err, strings.failedLoadRepos)
-                                                        myLoadMoreError = msg
-                                                        onMessage(msg)
-                                                    }
-                                                }
-                                            isLoadingMoreMyRepos = false
-                                        }
-                                    }
                                     if (myLoadMoreError != null) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -708,6 +1431,19 @@ private fun RepoListPane(
                                             }
                                         }
                                     } else {
+                                        val footerCanAutoLoad = pageScanEnabled && !isLoadingMoreMyRepos
+                                        LaunchedEffect(
+                                            footerCanAutoLoad,
+                                            repos.size,
+                                            hasMoreMyRepos,
+                                            filter,
+                                            sort,
+                                            myLoadMoreNonce
+                                        ) {
+                                            if (footerCanAutoLoad) {
+                                                loadNextMyRepoPage()
+                                            }
+                                        }
                                         Box(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                                             contentAlignment = Alignment.Center
@@ -717,24 +1453,54 @@ private fun RepoListPane(
                                     }
                                 }
                             }
-                            if (activeTab == RepoListTab.STARRED && hasMoreStarred) {
+                            if (activeTab == RepoListTab.STARRED && starredPagination.hasMore && !pageFilterActive) {
                                 item(key = "starred_load_more", contentType = "load_more") {
-                                    LaunchedEffect(currentRepos.size, hasMoreStarred) {
-                                        if (!isLoadingMoreStarred && hasMoreStarred) {
-                                            isLoadingMoreStarred = true
-                                            container.repository.loadMoreStarredRepositories()
-                                                .onSuccess { updated ->
-                                                    starredRepos = updated
-                                                    hasMoreStarred = container.repository.hasMoreStarredRepositories()
-                                                }
-                                            isLoadingMoreStarred = false
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                        contentAlignment = Alignment.Center
+                                    if (
+                                        starredPagination.loadFailed ||
+                                        starredPagination.scanLimitReached ||
+                                        starredPagination.refreshFailed
                                     ) {
-                                        MaxxingWavyProgress()
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    when {
+                                                        starredPagination.refreshFailed -> loadRepos(forceRefresh = true)
+                                                        starredPagination.scanLimitReached ->
+                                                            starredPagination = starredPagination.retryScanLimit()
+                                                        else ->
+                                                            starredPagination = starredPagination.clearFailureForRetry()
+                                                    }
+                                                }
+                                            ) {
+                                                Text(strings.retry)
+                                            }
+                                        }
+                                    } else {
+                                        val footerCanAutoLoad = shouldAutoLoadNextStarredPage(
+                                            scanEnabled = pageScanEnabled,
+                                            state = starredPagination
+                                        )
+                                        LaunchedEffect(
+                                            footerCanAutoLoad,
+                                            repos.size,
+                                            starredPagination.hasMore,
+                                            starredPagination.loadGeneration,
+                                            starredPagination.isReloading,
+                                            starredPagination.dataGeneration
+                                        ) {
+                                            if (footerCanAutoLoad) {
+                                                loadNextStarredPage(enforceScanCap = false)
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            MaxxingWavyProgress()
+                                        }
                                     }
                                 }
                             }
@@ -745,35 +1511,57 @@ private fun RepoListPane(
         }
 
         if (expressiveUiEnabled) {
-            val activeLabel = when (activeTab) {
-                RepoListTab.MINE -> strings.repoTabMine
-                RepoListTab.STARRED -> strings.repoTabStarred
-            }
+            val repoTabPillLabel = if (activeTab == RepoListTab.STARRED) strings.repoTabStarred else strings.repoTabMine
             MaxxingDockExpandableHost(
-                expanded = dockTrayExpanded,
-                onDismiss = { dockTrayExpanded = false },
+                expanded = listFilterExpanded,
+                onDismiss = { listFilterExpanded = false },
                 visible = showBottomDock,
                 topBar = { compact ->
                     MaxxingDockThreeSlotBar(
                         onBack = {
-                            if (dockTrayExpanded) dockTrayExpanded = false else onBack()
+                            when (repoListBackAction(listFilterExpanded, localFilterVisible, activeTab)) {
+                                RepoListBackAction.COLLAPSE_DOCK_TRAY -> listFilterExpanded = false
+                                RepoListBackAction.DISMISS_LOCAL_FILTER -> clearLocalFilterForActiveTab()
+                                RepoListBackAction.RETURN_TO_MINE -> selectRepoListTab(RepoListTab.MINE)
+                                RepoListBackAction.EXIT_TAB -> onBack()
+                            }
                         },
                         compact = compact,
                         centerContent = {
                             MaxxingDockPillButton(
-                                label = activeLabel,
+                                label = repoTabPillLabel,
                                 expandable = true,
-                                expanded = dockTrayExpanded,
-                                onClick = { dockTrayExpanded = !dockTrayExpanded }
+                                expanded = listFilterExpanded,
+                                onClick = { listFilterExpanded = !listFilterExpanded }
                             )
                         },
                         rightContent = {
+                            val dockSearchSelected = localFilterVisible
                             MaxxingDockCircleButton(
                                 icon = Lucide.Search,
-                                contentDescription = strings.searchAction,
+                                contentDescription = strings.filterReposPlaceholder,
+                                containerColor = if (dockSearchSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                contentColor = if (dockSearchSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                                 onClick = {
-                                    dockTrayExpanded = false
-                                    onOpenSearch()
+                                    listFilterExpanded = false
+                                    val result = onRepoListSearchAffordanceClick(activeTab, localFilterVisible)
+                                    pendingLocalFilterFocusTab = null
+                                    if (result.clearLocalFilter) {
+                                        clearLocalFilter(activeTab)
+                                    } else if (result.isLocalFilterActive) {
+                                        pendingLocalFilterFocusTab = activeTab
+                                    }
+                                    selectRepoListTab(result.activeTab)
+                                    isLocalFilterActive = result.isLocalFilterActive
+                                    if (result.expandHeader) headerTracker.expand()
                                 }
                             )
                         }
@@ -781,23 +1569,17 @@ private fun RepoListPane(
                 },
                 expandedTray = {
                     MaxxingDockConnectedPillGroup(
-                        items = RepoListTab.entries,
+                        items = VisibleRepoListTabs,
                         selectedPredicate = { activeTab == it },
-                        labelProvider = {
-                            when (it) {
-                                RepoListTab.MINE -> strings.repoTabMine
-                                RepoListTab.STARRED -> strings.repoTabStarred
-                            }
+                        labelProvider = { tab ->
+                            if (tab == RepoListTab.STARRED) strings.repoTabStarred else strings.repoTabMine
                         },
-                        iconProvider = {
-                            when (it) {
-                                RepoListTab.MINE -> Lucide.FolderGit2
-                                RepoListTab.STARRED -> MaxxingFilledIcons.Star
-                            }
+                        iconProvider = { tab ->
+                            if (tab == RepoListTab.STARRED) MaxxingFilledIcons.Star else Lucide.FolderGit2
                         },
                         onSelect = { tab ->
-                            activeTab = tab
-                            dockTrayExpanded = false
+                            selectRepoListTab(tab)
+                            listFilterExpanded = false
                         },
                         fillEqualWidth = true
                     )
@@ -889,6 +1671,7 @@ private fun RepoListPane(
         )
     }
 }
+
 
 private fun repoListFilterLabel(strings: AppStrings, filter: RepoListFilter): String = when (filter) {
     RepoListFilter.ALL -> strings.repoFilterAll
@@ -1328,6 +2111,7 @@ fun RepoDetailScreen(
     var commitDetailLoading by remember(repo.fullName) { mutableStateOf(false) }
 
     var showCompareView by remember(repo.fullName) { mutableStateOf(false) }
+    var repoDeckExpanded by remember(repo.fullName) { mutableStateOf(false) }
     var compareBase by remember(repo.fullName) { mutableStateOf(repo.defaultBranch) }
     var compareHead by remember(repo.fullName) { mutableStateOf(currentRef) }
     var compareResult by remember(repo.fullName) { mutableStateOf<BranchCompareResult?>(null) }
@@ -1394,7 +2178,7 @@ fun RepoDetailScreen(
     fun loadDiscussions(categoryId: String? = selectedDiscussionCategoryId, forceRefresh: Boolean = false) {
         val reqSeq = ++discussionsRequestSeq
         scope.launch {
-            val cached = container.repository.peekDiscussions(repo.owner, repo.name, categoryId)
+            val cached = if (forceRefresh) null else container.repository.peekDiscussions(repo.owner, repo.name, categoryId)
             if (cached != null) {
                 discussionsData = cached
                 discussionsLoading = false
@@ -1449,7 +2233,7 @@ fun RepoDetailScreen(
     fun loadSecurityOverview(forceRefresh: Boolean = false) {
         val reqSeq = securityRequestGuard.next()
         scope.launch {
-            val cached = container.repository.peekRepoSecurityOverview(repo.owner, repo.name)
+            val cached = if (forceRefresh) null else container.repository.peekRepoSecurityOverview(repo.owner, repo.name)
             if (cached != null) {
                 if (securityRequestGuard.isLatest(reqSeq)) {
                     securityOverview = cached
@@ -1484,7 +2268,7 @@ fun RepoDetailScreen(
             ?: repo.name.ifBlank { repo.fullName.substringAfter('/', repo.name) }.trim()
         val reqSeq = insightsRequestGuard.next()
         scope.launch {
-            val cached = container.repository.peekRepoInsights(targetOwner, targetRepo)
+            val cached = if (forceRefresh) null else container.repository.peekRepoInsights(targetOwner, targetRepo)
             if (cached != null) {
                 if (insightsRequestGuard.isLatest(reqSeq)) {
                     insightsData = cached
@@ -1515,7 +2299,7 @@ fun RepoDetailScreen(
     fun loadReleases(forceRefresh: Boolean = false) {
         val reqSeq = releasesRequestGuard.next()
         scope.launch {
-            val cached = container.repository.peekReleases(repo.owner, repo.name)
+            val cached = if (forceRefresh) null else container.repository.peekReleases(repo.owner, repo.name)
             if (cached != null) {
                 if (releasesRequestGuard.isLatest(reqSeq)) {
                     releases = cached
@@ -1546,7 +2330,7 @@ fun RepoDetailScreen(
     fun loadActions(workflowId: Long? = selectedWorkflowId, forceRefresh: Boolean = false) {
         val reqSeq = actionsRequestGuard.next()
         scope.launch {
-            val cached = container.repository.peekWorkflowRuns(repo.owner, repo.name, workflowId)
+            val cached = if (forceRefresh) null else container.repository.peekWorkflowRuns(repo.owner, repo.name, workflowId)
             if (cached != null) {
                 if (actionsRequestGuard.isLatest(reqSeq)) {
                     workflowRuns = cached
@@ -1588,9 +2372,13 @@ fun RepoDetailScreen(
         scope.launch {
             jobsLoading = true
             container.repository.getWorkflowRunJobs(repo.owner, repo.name, run.id, forceRefresh = forceRefresh)
-                .onSuccess {
+                .onSuccess { loadedJobs ->
                     if (runJobsRequestGuard.isLatest(reqSeq) && openedRun?.id == run.id) {
-                        runJobs = it
+                        runJobs = loadedJobs
+                        // Preload completed job logs in the background for instant opening.
+                        scope.launch {
+                            container.repository.preloadJobLogs(repo.owner, repo.name, loadedJobs)
+                        }
                     }
                 }
                 .onFailure {
@@ -1606,13 +2394,19 @@ fun RepoDetailScreen(
 
     fun loadJobLog(job: WorkflowJobSummary) {
         openedLogJob = job
+        val preloaded = container.repository.peekJobLogs(repo.owner, repo.name, job.id)
+        if (preloaded != null) {
+            jobLogsText = preloaded
+            jobLogsLoading = false
+            return
+        }
         jobLogsText = null
         scope.launch {
             jobLogsLoading = true
             container.repository.getJobLogs(repo.owner, repo.name, job.id)
-                .onSuccess { jobLogsText = it }
-                .onFailure { onMessage(strings.jobLogsErrorText(it)) }
-            jobLogsLoading = false
+                .onSuccess { if (openedLogJob?.id == job.id) jobLogsText = it }
+                .onFailure { if (openedLogJob?.id == job.id) onMessage(strings.jobLogsErrorText(it)) }
+            if (openedLogJob?.id == job.id) jobLogsLoading = false
         }
     }
 
@@ -1704,6 +2498,71 @@ fun RepoDetailScreen(
                 .onSuccess { if (reqSeq == compareRequestSeq) compareResult = it }
                 .onFailure { if (reqSeq == compareRequestSeq) compareError = strings.errorMessage(it, strings.compareFailed) }
             if (reqSeq == compareRequestSeq) compareLoading = false
+        }
+    }
+
+    val effectiveParent = detail?.summary?.parent ?: repo.parent
+    val isForkRepo = detail?.summary?.isFork ?: repo.isFork || effectiveParent != null
+
+    val allRefs = remember(detail?.branches, repoTags, currentRef, repo.defaultBranch, effectiveParent) {
+        buildList {
+            effectiveParent?.let { add("${it.owner}:${it.defaultBranch}") }
+            addAll(detail?.branches.orEmpty().map { it.name })
+            addAll(repoTags.map { it.name })
+            add(currentRef)
+            add(repo.defaultBranch)
+        }.filter { it.isNotBlank() }.distinct()
+    }
+    val avatarResolver: (CommitSummary) -> String = { commit ->
+        resolveCommitAuthorAvatarUrl(
+            commit = commit,
+            repoOwner = repo.owner,
+            repoOwnerAvatarUrl = detail?.summary?.ownerAvatarUrl?.ifBlank { repo.ownerAvatarUrl } ?: repo.ownerAvatarUrl,
+            viewerLogin = viewerProfile?.login,
+            viewerName = viewerProfile?.name,
+            viewerAvatarUrl = viewerProfile?.avatarUrl
+        )
+    }
+
+    fun openCompareView(preferredBase: String? = null, preferredHead: String? = null) {
+        repoDeckExpanded = false
+        openedFile = null
+        openedCommitSha = null
+        showCompareView = true
+        val branches = detail?.branches.orEmpty()
+        val defaultRef = (detail?.summary?.defaultBranch ?: repo.defaultBranch).ifBlank { currentRef.ifBlank { "main" } }
+        val otherBranch = branches.firstOrNull { it.name != defaultRef }?.name
+        val latestTag = repoTags.firstOrNull { it.name != defaultRef }?.name
+        val upstreamBase = effectiveParent?.let { "${it.owner}:${it.defaultBranch}" }
+        val resolvedBase: String
+        val resolvedHead: String
+        if (!preferredBase.isNullOrBlank() && !preferredHead.isNullOrBlank() && preferredBase != preferredHead) {
+            resolvedBase = preferredBase
+            resolvedHead = preferredHead
+        } else if (currentRef.isNotBlank() && currentRef != defaultRef) {
+            resolvedBase = defaultRef
+            resolvedHead = currentRef
+        } else if (otherBranch != null) {
+            resolvedBase = defaultRef
+            resolvedHead = otherBranch
+        } else if (upstreamBase != null) {
+            resolvedBase = upstreamBase
+            resolvedHead = currentRef.ifBlank { defaultRef }
+        } else if (latestTag != null) {
+            resolvedBase = latestTag
+            resolvedHead = defaultRef
+        } else {
+            resolvedBase = defaultRef
+            resolvedHead = currentRef.ifBlank { defaultRef }
+        }
+        compareBase = resolvedBase
+        compareHead = resolvedHead
+        runCompare(resolvedBase, resolvedHead)
+        if (branches.isEmpty()) {
+            scope.launch {
+                container.repository.getRepoDetail(repo.owner, repo.name)
+                    .onSuccess { loaded -> detail = loaded }
+            }
         }
     }
 
@@ -1815,14 +2674,14 @@ fun RepoDetailScreen(
         val reqSeq = issuesRequestGuard.next()
         if (forceRefresh) refreshRepoCountsInBackground()
         scope.launch {
-            val cached = container.repository.peekRepoIssuesOrPulls(repo.owner, repo.name, pullRequests = false, stateFilter = filter)
+            val cached = if (forceRefresh) null else container.repository.peekRepoIssuesOrPulls(repo.owner, repo.name, pullRequests = false, stateFilter = filter)
             if (cached != null) {
                 if (issuesRequestGuard.isLatest(reqSeq)) {
                     repoIssues = cached
                     issuesLoading = false
                 }
             } else if (issuesRequestGuard.isLatest(reqSeq)) {
-                repoIssues = null
+                if (!forceRefresh) repoIssues = null
                 issuesLoading = true
             }
             if (issuesRequestGuard.isLatest(reqSeq)) {
@@ -1900,14 +2759,14 @@ fun RepoDetailScreen(
         val reqSeq = pullsRequestGuard.next()
         if (forceRefresh) refreshRepoCountsInBackground()
         scope.launch {
-            val cached = container.repository.peekRepoIssuesOrPulls(repo.owner, repo.name, pullRequests = true, stateFilter = filter)
+            val cached = if (forceRefresh) null else container.repository.peekRepoIssuesOrPulls(repo.owner, repo.name, pullRequests = true, stateFilter = filter)
             if (cached != null) {
                 if (pullsRequestGuard.isLatest(reqSeq)) {
                     repoPulls = cached
                     pullsLoading = false
                 }
             } else if (pullsRequestGuard.isLatest(reqSeq)) {
-                repoPulls = null
+                if (!forceRefresh) repoPulls = null
                 pullsLoading = true
             }
             if (pullsRequestGuard.isLatest(reqSeq)) {
@@ -1968,9 +2827,6 @@ fun RepoDetailScreen(
             openedDiscussionNumber = null
         }
     }
-
-    val effectiveParent = detail?.summary?.parent ?: repo.parent
-    val isForkRepo = detail?.summary?.isFork ?: repo.isFork || effectiveParent != null
 
     LaunchedEffect(repo.fullName, initialFilePath, initialBranch) {
         isLoading = detail == null && entries.isEmpty()
@@ -2115,13 +2971,14 @@ fun RepoDetailScreen(
 
     val headerNestedScroll = remember(headerCollapseTracker) { headerCollapseTracker.toNestedScrollConnection() }
     val repoHeaderVerticalPadding by animateDpAsState(
-        if (headerCollapseTracker.isCollapsed) {
-            if (expressiveUiEnabled) 6.dp else 4.dp
+        if (expressiveUiEnabled) {
+            12.dp
+        } else if (headerCollapseTracker.isCollapsed) {
+            4.dp
         } else {
             12.dp
         }
     )
-    var repoDeckExpanded by remember(repo.fullName) { mutableStateOf(false) }
 
     val resolvedOpenIssuesCount: Int? = when {
         detail != null -> detail!!.summary.openIssuesCount
@@ -2211,11 +3068,7 @@ fun RepoDetailScreen(
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = !headerCollapseTracker.isCollapsed,
-                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
-                    ) {
+                    run {
                         val statEntries = buildList {
                             add(Triple(formatCompactCount(starCount), MaxxingFilledIcons.Star as ImageVector?, MaxxingStarAmber))
                             add(Triple(formatCompactCount(forksNum), Lucide.GitFork as ImageVector?, MaterialTheme.colorScheme.onSurfaceVariant))
@@ -2605,34 +3458,7 @@ fun RepoDetailScreen(
                                 if (providerCapabilities.supportsRepoCompare) {
                                     FilledTonalButton(
                                         shape = RoundedCornerShape(10.dp),
-                                        onClick = {
-                                            openedCommitSha = null
-                                            showCommitsView = true
-                                            showCompareView = true
-                                            activeTab = RepoDetailTab.CODE
-                                            val branches = detail?.branches.orEmpty()
-                                            val defaultRef = detail?.summary?.defaultBranch ?: repo.defaultBranch
-                                            val otherBranch = branches.firstOrNull { it.name != defaultRef }?.name
-                                            val upstreamBase = effectiveParent?.let { "${it.owner}:${it.defaultBranch}" }
-                                            val base: String
-                                            val head: String
-                                            if (currentRef != defaultRef) {
-                                                base = defaultRef
-                                                head = currentRef
-                                            } else if (otherBranch != null) {
-                                                base = defaultRef
-                                                head = otherBranch
-                                            } else if (upstreamBase != null) {
-                                                base = upstreamBase
-                                                head = currentRef
-                                            } else {
-                                                base = defaultRef
-                                                head = currentRef
-                                            }
-                                            compareBase = base
-                                            compareHead = head
-                                            runCompare(base, head)
-                                        },
+                                        onClick = { openCompareView() },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
                                     ) {
                                         Icon(Lucide.ArrowLeftRight, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -2779,26 +3605,6 @@ fun RepoDetailScreen(
                 }
             }
             RepoDetailTab.CODE -> {
-                val allRefs = remember(detail?.branches, repoTags, currentRef, repo.defaultBranch, effectiveParent) {
-                    buildList {
-                        effectiveParent?.let { add("${it.owner}:${it.defaultBranch}") }
-                        addAll(detail?.branches.orEmpty().map { it.name })
-                        addAll(repoTags.map { it.name })
-                        add(currentRef)
-                        add(repo.defaultBranch)
-                    }.distinct()
-                }
-                val avatarResolver: (CommitSummary) -> String = { commit ->
-                    resolveCommitAuthorAvatarUrl(
-                        commit = commit,
-                        repoOwner = repo.owner,
-                        repoOwnerAvatarUrl = detail?.summary?.ownerAvatarUrl?.ifBlank { repo.ownerAvatarUrl } ?: repo.ownerAvatarUrl,
-                        viewerLogin = viewerProfile?.login,
-                        viewerName = viewerProfile?.name,
-                        viewerAvatarUrl = viewerProfile?.avatarUrl
-                    )
-                }
-
                 val renderDirectoryContent: @Composable (dirPath: String, dirEntries: List<TreeEntry>, interactive: Boolean) -> Unit =
                     { dirPath, dirEntries, interactive ->
                         val readmeSections = rememberNormalizedMarkdownSections(
@@ -2843,40 +3649,17 @@ fun RepoDetailScreen(
                                             }
                                         }
                                     }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        OutlinedButton(
-                                            enabled = interactive,
-                                            onClick = {
-                                                openedCommitSha = null
-                                                showCompareView = false
-                                                showCommitsView = true
-                                                loadCommits(currentRef, forceRefresh = false)
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Icon(Lucide.GitCommitHorizontal, contentDescription = null, modifier = Modifier.size(15.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(strings.repoCommitsButton, maxLines = 1, softWrap = false)
+                                    MaxxingHeaderActionButton(
+                                        label = strings.repoCommitsButton,
+                                        icon = Lucide.GitCommitHorizontal,
+                                        enabled = interactive,
+                                        onClick = {
+                                            openedCommitSha = null
+                                            showCompareView = false
+                                            showCommitsView = true
+                                            loadCommits(currentRef, forceRefresh = false)
                                         }
-                                        if (capabilities.canPush) {
-                                            FilledTonalButton(
-                                                enabled = interactive,
-                                                onClick = {
-                                                    editingExistingFile = null
-                                                    fileMutationError = null
-                                                    showFileEditorDialog = true
-                                                },
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                            ) {
-                                                Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(strings.repoNewFileButton, maxLines = 1, softWrap = false)
-                                            }
-                                        }
-                                    }
+                                    )
                                 }
                             }
 
@@ -3113,74 +3896,12 @@ fun RepoDetailScreen(
                             },
                             onToggleForkOnly = { showForkOnlyCommits = it },
                             onOpenCompare = {
-                                showCompareView = true
-                                val targetBase = effectiveParent?.let { "${it.owner}:${it.defaultBranch}" } ?: compareBase
-                                val targetHead = if (effectiveParent != null) currentRef else compareHead
-                                compareBase = targetBase
-                                compareHead = targetHead
-                                runCompare(targetBase, targetHead)
+                                val targetBase = effectiveParent?.let { "${it.owner}:${it.defaultBranch}" }
+                                val targetHead = if (effectiveParent != null) currentRef else null
+                                openCompareView(preferredBase = targetBase, preferredHead = targetHead)
                             },
                             onOpenCommit = { commit -> openCommit(commit.sha) },
                             onOpenUser = onOpenUser
-                        )
-                    }
-
-                    MaxxingPredictiveOverlayHost(
-                        target = if (showCompareView) Unit else null,
-                        onBack = { showCompareView = false },
-                        backEnabled = codeBackAllowed && openedCommitSha == null,
-                        contentKey = { "compare" }
-                    ) { _ ->
-                        RepoBranchCompareView(
-                            availableRefs = allRefs,
-                            baseRef = compareBase,
-                            headRef = compareHead,
-                            result = compareResult,
-                            isLoading = compareLoading,
-                            errorMsg = compareError,
-                            commitAvatarResolver = avatarResolver,
-                            onSelectBase = { base -> compareBase = base; runCompare(base, compareHead) },
-                            onSelectHead = { head -> compareHead = head; runCompare(compareBase, head) },
-                            onSwapRefs = {
-                                val nextBase = compareHead
-                                val nextHead = compareBase
-                                compareBase = nextBase
-                                compareHead = nextHead
-                                runCompare(nextBase, nextHead)
-                            },
-                            onRefresh = { runCompare(compareBase, compareHead, forceRefresh = true) },
-                            onBackToCommits = { showCompareView = false },
-                            onOpenCommit = { sha -> openCommit(sha) },
-                            onOpenUser = onOpenUser,
-                            onOpenFullScreenDiff = { file, allFiles ->
-                                fullScreenDiffContext = file to allFiles
-                            }
-                        )
-                    }
-
-                    MaxxingPredictiveOverlayHost(
-                        target = openedCommitSha,
-                        onBack = {
-                            openedCommitSha = null
-                            openedCommitDetail = null
-                        },
-                        backEnabled = codeBackAllowed,
-                        contentKey = { it }
-                    ) { commitSha ->
-                        RepoCommitDetailView(
-                            sha = commitSha,
-                            detail = openedCommitDetail,
-                            isLoading = commitDetailLoading,
-                            commitAvatarResolver = avatarResolver,
-                            onBack = {
-                                openedCommitSha = null
-                                openedCommitDetail = null
-                            },
-                            onOpenParent = { parentSha -> openCommit(parentSha) },
-                            onOpenUser = onOpenUser,
-                            onOpenFullScreenDiff = { file, allFiles ->
-                                fullScreenDiffContext = file to allFiles
-                            }
                         )
                     }
                 }
@@ -3272,7 +3993,8 @@ fun RepoDetailScreen(
                                     actionsBusy = false
                                 }
                             },
-                            onOpenLogs = { job -> loadJobLog(job) }
+                            onOpenLogs = { job -> loadJobLog(job) },
+                            dockVisible = openedLogJob == null
                         )
                     }
 
@@ -3476,47 +4198,15 @@ fun RepoDetailScreen(
                             RepoIssuesSection.MILESTONES -> loadRepoMilestonesList(forceRefresh = true)
                         }
                     },
-                    onCreateNew = when (issuesSection) {
-                        RepoIssuesSection.ISSUES -> if (capabilities.canCreateIssue) {
-                            { showCreateIssueDialog = true }
-                        } else null
-                        RepoIssuesSection.LABELS -> if (capabilities.canPush) {
-                            {
-                                editingLabel = null
-                                labelEditorError = null
-                                showLabelEditorDialog = true
-                            }
-                        } else null
-                        RepoIssuesSection.MILESTONES -> if (capabilities.canPush) {
-                            {
-                                editingMilestone = null
-                                milestoneEditorError = null
-                                showMilestoneEditorDialog = true
-                            }
-                        } else null
-                    },
+                    onCreateNew = null,
                     onOpenItem = { item ->
                         onOpenIssueOrPull(
                             IssuePullTarget(repo.owner, repo.name, item.number, item.title, kindHint = item.kind)
                         )
                     },
                     showStateFilters = issuesSection == RepoIssuesSection.ISSUES,
-                    headerTitle = when (issuesSection) {
-                        RepoIssuesSection.ISSUES -> null
-                        RepoIssuesSection.LABELS -> strings.repoIssuesSectionLabels
-                        RepoIssuesSection.MILESTONES -> strings.repoIssuesSectionMilestones
-                    },
-                    sectionPicker = {
-                        RepoIssuesSectionDropdownButton(
-                            currentSection = issuesSection,
-                            onSelectSection = { issuesSection = it }
-                        )
-                    },
-                    refreshDescriptionOverride = when (issuesSection) {
-                        RepoIssuesSection.ISSUES -> null
-                        RepoIssuesSection.LABELS -> strings.repoRefreshLabels
-                        RepoIssuesSection.MILESTONES -> strings.repoRefreshMilestones
-                    },
+                    issuesSection = issuesSection,
+                    onSelectIssuesSection = { issuesSection = it },
                     customBody = when (issuesSection) {
                         RepoIssuesSection.ISSUES -> null
                         RepoIssuesSection.LABELS -> {
@@ -3532,7 +4222,14 @@ fun RepoDetailScreen(
                                         labelEditorError = null
                                         showLabelEditorDialog = true
                                     },
-                                    onDeleteLabel = { label -> deletingLabelTarget = label }
+                                    onDeleteLabel = { label -> deletingLabelTarget = label },
+                                    onCreateNew = if (capabilities.canPush) {
+                                        {
+                                            editingLabel = null
+                                            labelEditorError = null
+                                            showLabelEditorDialog = true
+                                        }
+                                    } else null
                                 )
                             }
                         }
@@ -3568,7 +4265,14 @@ fun RepoDetailScreen(
                                             milestoneActionBusy = false
                                         }
                                     },
-                                    onDeleteMilestone = { ms -> deletingMilestoneTarget = ms }
+                                    onDeleteMilestone = { ms -> deletingMilestoneTarget = ms },
+                                    onCreateNew = if (capabilities.canPush) {
+                                        {
+                                            editingMilestone = null
+                                            milestoneEditorError = null
+                                            showMilestoneEditorDialog = true
+                                        }
+                                    } else null
                                 )
                             }
                         }
@@ -3615,6 +4319,65 @@ fun RepoDetailScreen(
                     swipeEnabled = !isInInnerRepoDetailView && !hasOpenEditor,
                     modifier = Modifier.fillMaxSize(),
                     content = repoDetailTabBody
+                )
+            }
+
+            MaxxingPredictiveOverlayHost(
+                target = if (showCompareView) Unit else null,
+                onBack = { showCompareView = false },
+                backEnabled = backEnabled && !hasOpenEditor && openedCommitSha == null,
+                contentKey = { "compare" }
+            ) { _ ->
+                RepoBranchCompareView(
+                    availableRefs = allRefs,
+                    baseRef = compareBase,
+                    headRef = compareHead,
+                    result = compareResult,
+                    isLoading = compareLoading,
+                    errorMsg = compareError,
+                    commitAvatarResolver = avatarResolver,
+                    onSelectBase = { base -> compareBase = base; runCompare(base, compareHead) },
+                    onSelectHead = { head -> compareHead = head; runCompare(compareBase, head) },
+                    onSwapRefs = {
+                        val nextBase = compareHead
+                        val nextHead = compareBase
+                        compareBase = nextBase
+                        compareHead = nextHead
+                        runCompare(nextBase, nextHead)
+                    },
+                    onRefresh = { runCompare(compareBase, compareHead, forceRefresh = true) },
+                    onBack = { showCompareView = false },
+                    onOpenCommit = { sha -> openCommit(sha) },
+                    onOpenUser = onOpenUser,
+                    onOpenFullScreenDiff = { file, allFiles ->
+                        fullScreenDiffContext = file to allFiles
+                    }
+                )
+            }
+
+            MaxxingPredictiveOverlayHost(
+                target = openedCommitSha,
+                onBack = {
+                    openedCommitSha = null
+                    openedCommitDetail = null
+                },
+                backEnabled = backEnabled && !hasOpenEditor,
+                contentKey = { it }
+            ) { commitSha ->
+                RepoCommitDetailView(
+                    sha = commitSha,
+                    detail = openedCommitDetail,
+                    isLoading = commitDetailLoading,
+                    commitAvatarResolver = avatarResolver,
+                    onBack = {
+                        openedCommitSha = null
+                        openedCommitDetail = null
+                    },
+                    onOpenParent = { parentSha -> openCommit(parentSha) },
+                    onOpenUser = onOpenUser,
+                    onOpenFullScreenDiff = { file, allFiles ->
+                        fullScreenDiffContext = file to allFiles
+                    }
                 )
             }
         }
@@ -3890,35 +4653,7 @@ fun RepoDetailScreen(
                             label = strings.repoCompare,
                             icon = Lucide.ArrowLeftRight,
                             selected = showCompareView,
-                            onClick = {
-                                repoDeckExpanded = false
-                                openedCommitSha = null
-                                showCommitsView = true
-                                showCompareView = true
-                                activeTab = RepoDetailTab.CODE
-                                val branches = detail?.branches.orEmpty()
-                                val defaultRef = detail?.summary?.defaultBranch ?: repo.defaultBranch
-                                val otherBranch = branches.firstOrNull { it.name != defaultRef }?.name
-                                val upstreamBase = effectiveParent?.let { "${it.owner}:${it.defaultBranch}" }
-                                val base: String
-                                val head: String
-                                if (currentRef != defaultRef) {
-                                    base = defaultRef
-                                    head = currentRef
-                                } else if (otherBranch != null) {
-                                    base = defaultRef
-                                    head = otherBranch
-                                } else if (upstreamBase != null) {
-                                    base = upstreamBase
-                                    head = currentRef
-                                } else {
-                                    base = defaultRef
-                                    head = currentRef
-                                }
-                                compareBase = base
-                                compareHead = head
-                                runCompare(base, head)
-                            }
+                            onClick = { openCompareView() }
                         )
                     }
                 }
@@ -4134,37 +4869,7 @@ fun RepoDetailScreen(
                 confirmLabel = strings.done,
                 isLoading = issueLabelsLoading,
                 isBusy = issueLabelActionBusy,
-                canCreateLabel = capabilities.canPush,
-                newLabelName = newIssueLabelName,
-                onNewLabelNameChange = { newIssueLabelName = it },
-                onCreateLabel = { name ->
-                    scope.launch {
-                        issueLabelActionBusy = true
-                        container.repository.createRepoLabel(repo.owner, repo.name, name, "6E40C9")
-                            .onSuccess { created ->
-                                availableIssueLabels = (availableIssueLabels + created).distinctBy { it.name }
-                                selectedNewIssueLabels = selectedNewIssueLabels + created.name
-                                newIssueLabelName = ""
-                                onMessage(strings.createdLabelMessage(created.name))
-                            }
-                            .onFailure { onMessage(strings.errorMessage(it, strings.failedCreateLabel)) }
-                        issueLabelActionBusy = false
-                    }
-                },
-                onDeleteLabel = { label ->
-                    scope.launch {
-                        issueLabelActionBusy = true
-                        container.repository.deleteRepoLabel(repo.owner, repo.name, label.name)
-                            .onSuccess {
-                                availableIssueLabels = availableIssueLabels.filterNot { it.name == label.name }
-                                repoLabels = repoLabels?.filterNot { it.name == label.name }
-                                selectedNewIssueLabels = selectedNewIssueLabels - label.name
-                                onMessage(strings.labelDeletedMessage(label.name))
-                            }
-                            .onFailure { onMessage(strings.errorMessage(it, strings.failedDeleteLabel)) }
-                        issueLabelActionBusy = false
-                    }
-                }
+                canCreateLabel = false
             )
         }
     }
@@ -4760,12 +5465,12 @@ private fun RepoIssuesOrPullsTabContent(
     onCreateNew: (() -> Unit)? = null,
     onOpenItem: (IssueOrPullSummary) -> Unit,
     showStateFilters: Boolean = true,
-    headerTitle: String? = null,
-    sectionPicker: (@Composable () -> Unit)? = null,
-    refreshDescriptionOverride: String? = null,
+    issuesSection: RepoIssuesSection? = null,
+    onSelectIssuesSection: ((RepoIssuesSection) -> Unit)? = null,
     customBody: (@Composable () -> Unit)? = null
 ) {
     val strings = appStrings()
+    val expressiveUiEnabled = LocalExpressiveUiEnabled.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -4776,40 +5481,41 @@ private fun RepoIssuesOrPullsTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showStateFilters) {
-                IssueStateFilter.entries.forEach { sf ->
-                    FilterChip(
-                        selected = stateFilter == sf,
-                        onClick = { onSelectFilter(sf) },
-                        label = { Text(strings.issueStateFilterLabel(sf)) }
-                    )
-                }
-            } else if (!headerTitle.isNullOrBlank()) {
+                MaxxingDockConnectedPillGroup(
+                    items = IssueStateFilter.entries,
+                    selectedPredicate = { stateFilter == it },
+                    labelProvider = { sf -> strings.issueStateFilterLabel(sf) },
+                    onSelect = onSelectFilter,
+                    fillEqualWidth = true,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
                 Text(
-                    text = headerTitle,
+                    text = when (issuesSection) {
+                        RepoIssuesSection.LABELS -> strings.repoIssuesSectionLabels
+                        RepoIssuesSection.MILESTONES -> strings.repoIssuesSectionMilestones
+                        else -> strings.repoIssuesSectionIssues
+                    },
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(Modifier.weight(1f))
-            sectionPicker?.invoke()
-            if (onCreateNew != null) {
-                OutlinedButton(
-                    onClick = onCreateNew,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(strings.newAction, maxLines = 1, softWrap = false)
-                }
+            if (issuesSection != null && onSelectIssuesSection != null) {
+                RepoIssuesSectionDropdownButton(
+                    currentSection = issuesSection,
+                    onSelectSection = onSelectIssuesSection
+                )
             }
-            IconButton(onClick = onRefresh) {
-                Icon(
-                    Lucide.RefreshCw,
-                    contentDescription = refreshDescriptionOverride
-                        ?: if (isPullRequests) strings.repoRefreshPulls else strings.repoRefreshIssues,
-                    modifier = Modifier.size(18.dp)
+            if (onCreateNew != null) {
+                MaxxingHeaderActionButton(
+                    label = strings.newAction,
+                    icon = Lucide.Plus,
+                    onClick = onCreateNew
                 )
             }
         }
@@ -4830,7 +5536,12 @@ private fun RepoIssuesOrPullsTabContent(
         ) {
             when {
                 isLoading && items == null -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(bottom = if (expressiveUiEnabled) MaxxingDockBottomInset else 0.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         MaxxingLoadingState(
                             message = if (isPullRequests) strings.repoLoadingPulls else strings.repoLoadingIssues
                         )
@@ -4838,41 +5549,23 @@ private fun RepoIssuesOrPullsTabContent(
                 }
 
                 errorMsg != null && items.isNullOrEmpty() -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(errorMsg, color = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.height(10.dp))
-                        FilledTonalButton(onClick = onRefresh) {
-                            Text(strings.retry)
-                        }
+                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.ShieldAlert,
+                            title = errorMsg,
+                            actionLabel = strings.retry,
+                            onAction = onRefresh,
+                            iconTint = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
 
                 items.isNullOrEmpty() -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = if (!isPullRequests) Lucide.CircleDot else Lucide.GitPullRequest,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = strings.repoItemsEmptyTitle(isPullRequests, stateFilter),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = strings.repoItemsEmptyBody(isPullRequests, stateFilter),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        MaxxingCenteredEmptyState(
+                            icon = if (!isPullRequests) Lucide.CircleDot else Lucide.GitPullRequest,
+                            title = strings.repoItemsEmptyTitle(isPullRequests, stateFilter),
+                            subtitle = strings.repoItemsEmptyBody(isPullRequests, stateFilter)
                         )
                     }
                 }
@@ -4880,7 +5573,7 @@ private fun RepoIssuesOrPullsTabContent(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
+                        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(
@@ -4952,17 +5645,16 @@ private fun RepoCommitsTabContent(
                         .clickable(onClick = onBackToCode)
                 )
             }
-            OutlinedButton(
-                onClick = onOpenCompare,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Icon(Lucide.ArrowLeftRight, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(if (parentRepo != null) strings.repoCompareUpstream else strings.repoCompare, maxLines = 1, softWrap = false)
-            }
-            IconButton(onClick = onRefresh) {
-                Icon(Lucide.RefreshCw, contentDescription = strings.refreshCommitsDesc, modifier = Modifier.size(18.dp))
-            }
+            MaxxingHeaderActionButton(
+                label = if (parentRepo != null) strings.repoCompareUpstream else strings.repoCompare,
+                icon = Lucide.ArrowLeftRight,
+                onClick = onOpenCompare
+            )
+            MaxxingHeaderIconButton(
+                icon = Lucide.RefreshCw,
+                contentDescription = strings.refreshCommitsDesc,
+                onClick = onRefresh
+            )
         }
 
         if (parentRepo != null) {
@@ -5316,6 +6008,7 @@ private fun RepoCommitDetailView(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RepoBranchCompareView(
     availableRefs: List<String>,
@@ -5328,145 +6021,209 @@ private fun RepoBranchCompareView(
     onSelectHead: (String) -> Unit,
     onSwapRefs: () -> Unit,
     onRefresh: () -> Unit,
-    onBackToCommits: () -> Unit,
+    onBack: () -> Unit,
     onOpenCommit: (String) -> Unit,
     onOpenUser: (String) -> Unit,
     commitAvatarResolver: (CommitSummary) -> String = { it.authorAvatarUrl },
     onOpenFullScreenDiff: (PullFileChange, List<PullFileChange>) -> Unit = { _, _ -> }
 ) {
     val strings = appStrings()
+    val expressiveUiEnabled = LocalExpressiveUiEnabled.current
     val expandedFiles = remember(baseRef, headRef) { mutableStateMapOf<String, Boolean>() }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 0.dp
             ) {
-                FilledTonalButton(onClick = onBackToCommits) {
-                    Icon(Lucide.ArrowLeft, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(strings.repoCommitsButton)
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRefresh) {
-                    Icon(Lucide.RefreshCw, contentDescription = strings.refreshCompareDesc, modifier = Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                RefSelectorDropdown(
-                    label = strings.repoBaseLabel,
-                    selectedRef = baseRef,
-                    options = availableRefs,
-                    onSelect = onSelectBase,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onSwapRefs) {
-                    Icon(Lucide.ArrowLeftRight, contentDescription = strings.swapBaseHeadDesc, modifier = Modifier.size(16.dp))
-                }
-                RefSelectorDropdown(
-                    label = strings.repoHeadLabel,
-                    selectedRef = headRef,
-                    options = availableRefs,
-                    onSelect = onSelectHead,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        when {
-            isLoading -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    MaxxingLoadingState(message = strings.compareLoading(baseRef, headRef))
-                }
-            }
-            errorMsg != null -> {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(errorMsg, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(10.dp))
-                    FilledTonalButton(onClick = onRefresh) { Text(strings.retry) }
-                }
-            }
-            result == null -> {
-                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(strings.compareSelectRefs, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    item(key = "compare_summary") {
-                        ElevatedCard(
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier.fillMaxWidth()
+                    if (!expressiveUiEnabled) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FilledTonalButton(onClick = onBack) {
+                                Icon(Lucide.ArrowLeft, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.back)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            MaxxingHeaderIconButton(
+                                icon = Lucide.RefreshCw,
+                                contentDescription = strings.refreshCompareDesc,
+                                onClick = onRefresh
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        RefSelectorDropdown(
+                            label = strings.repoBaseLabel,
+                            selectedRef = baseRef,
+                            options = availableRefs,
+                            onSelect = onSelectBase,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MaxxingHeaderIconButton(
+                            icon = Lucide.ArrowLeftRight,
+                            contentDescription = strings.swapBaseHeadDesc,
+                            onClick = onSwapRefs,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        RefSelectorDropdown(
+                            label = strings.repoHeadLabel,
+                            selectedRef = headRef,
+                            options = availableRefs,
+                            onSelect = onSelectHead,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            PullToRefreshBox(
+                isRefreshing = isLoading && result != null,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                when {
+                    isLoading && result == null -> {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(bottom = if (expressiveUiEnabled) MaxxingDockBottomInset else 0.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MaxxingLoadingState(message = strings.compareLoading(baseRef, headRef))
+                        }
+                    }
+                    errorMsg != null && result == null -> {
+                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            MaxxingCenteredEmptyState(
+                                icon = Lucide.ShieldAlert,
+                                title = errorMsg,
+                                actionLabel = strings.retry,
+                                onAction = onRefresh,
+                                iconTint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    result == null -> {
+                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            MaxxingCenteredEmptyState(
+                                icon = Lucide.ArrowLeftRight,
+                                title = strings.compareSelectRefs
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item(key = "compare_summary") {
+                                ElevatedCard(
+                                    shape = MaterialTheme.shapes.large,
+                                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    ExpressiveStatusPill(
-                                        label = strings.formatCompareStatusLabel(result.status),
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        icon = Lucide.ArrowLeftRight
-                                    )
-                                    Text(
-                                        text = strings.compareAheadBehind(result.aheadBy, result.behindBy),
-                                        style = MaterialTheme.typography.labelLarge
+                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ExpressiveStatusPill(
+                                                label = strings.formatCompareStatusLabel(result.status),
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                icon = Lucide.ArrowLeftRight
+                                            )
+                                            Text(
+                                                text = strings.compareAheadBehind(result.aheadBy, result.behindBy),
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        }
+                                        Text(
+                                            text = strings.compareSummaryCounts(result.totalCommits, result.files.size),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (result.commits.isNotEmpty()) {
+                                item(key = "compare_commits_title") {
+                                    Text(strings.compareCommitsHeader(result.commits.size), style = MaterialTheme.typography.titleSmall)
+                                }
+                                items(items = result.commits, key = { "cmp_${it.sha}" }, contentType = { "commit_summary" }) { commit ->
+                                    CommitSummaryCard(
+                                        commit = commit,
+                                        resolvedAvatarUrl = commitAvatarResolver(commit),
+                                        onClick = { onOpenCommit(commit.sha) },
+                                        onOpenUser = onOpenUser
                                     )
                                 }
-                                Text(
-                                    text = strings.compareSummaryCounts(result.totalCommits, result.files.size),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            }
+
+                            if (result.files.isNotEmpty()) {
+                                item(key = "compare_files_title") {
+                                    Text(strings.compareChangedFilesHeader(result.files.size), style = MaterialTheme.typography.titleSmall)
+                                }
+                                result.files.forEach { file ->
+                                    val isExpanded = expandedFiles[file.filename] ?: (result.files.size <= 3)
+                                    diffFileLazyItems(
+                                        file = file,
+                                        expanded = isExpanded,
+                                        onToggleExpand = { expandedFiles[file.filename] = !isExpanded },
+                                        onOpenFullScreen = { onOpenFullScreenDiff(file, result.files) }
+                                    )
+                                }
                             }
                         }
                     }
-
-                    if (result.commits.isNotEmpty()) {
-                        item(key = "compare_commits_title") {
-                            Text(strings.compareCommitsHeader(result.commits.size), style = MaterialTheme.typography.titleSmall)
-                        }
-                        items(items = result.commits, key = { "cmp_${it.sha}" }, contentType = { "commit_summary" }) { commit ->
-                            CommitSummaryCard(
-                                commit = commit,
-                                resolvedAvatarUrl = commitAvatarResolver(commit),
-                                onClick = { onOpenCommit(commit.sha) },
-                                onOpenUser = onOpenUser
-                            )
-                        }
-                    }
-
-                    if (result.files.isNotEmpty()) {
-                        item(key = "compare_files_title") {
-                            Text(strings.compareChangedFilesHeader(result.files.size), style = MaterialTheme.typography.titleSmall)
-                        }
-                        result.files.forEach { file ->
-                            val isExpanded = expandedFiles[file.filename] ?: (result.files.size <= 3)
-                            diffFileLazyItems(
-                                file = file,
-                                expanded = isExpanded,
-                                onToggleExpand = { expandedFiles[file.filename] = !isExpanded },
-                                onOpenFullScreen = { onOpenFullScreenDiff(file, result.files) }
-                            )
-                        }
-                    }
                 }
+            }
+        }
+
+        if (expressiveUiEnabled) {
+            MaxxingDockAppearTransition(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                MaxxingDockThreeSlotBar(
+                    onBack = onBack,
+                    centerContent = {
+                        MaxxingDockPillButton(
+                            label = strings.repoCompare,
+                            leadingIcon = Lucide.ArrowLeftRight,
+                            onClick = onSwapRefs
+                        )
+                    },
+                    rightContent = {
+                        MaxxingDockCircleButton(
+                            icon = Lucide.RefreshCw,
+                            contentDescription = strings.refreshCompareDesc,
+                            onClick = onRefresh,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                )
             }
         }
     }
@@ -5482,18 +6239,37 @@ private fun RefSelectorDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        OutlinedButton(
+        Surface(
             onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(MaxxingHeaderControlHeight)
         ) {
-            Text("$label: $selectedRef", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Icon(Lucide.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Lucide.GitBranch, contentDescription = null, modifier = Modifier.size(14.dp))
+                Text(
+                    text = "$label: $selectedRef",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(Lucide.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { refName ->
                 DropdownMenuItem(
-                    text = { Text(refName) },
+                    leadingIcon = { Icon(Lucide.GitBranch, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    text = { Text(refName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     onClick = {
                         expanded = false
                         onSelect(refName)
@@ -5539,43 +6315,29 @@ private fun RepoActionsTabContent(
     onOpenBranch: (String) -> Unit = {}
 ) {
     val strings = appStrings()
+    val expressiveUiEnabled = LocalExpressiveUiEnabled.current
+    val workflowFilterItems = remember(workflows) { listOf<WorkflowSummary?>(null) + workflows }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                item(key = "wf_all") {
-                    FilterChip(
-                        selected = selectedWorkflowId == null,
-                        onClick = { onSelectWorkflow(null) },
-                        label = { Text(strings.actionsAllRuns) }
-                    )
-                }
-                items(items = workflows, key = { it.id }) { wf ->
-                    FilterChip(
-                        selected = selectedWorkflowId == wf.id,
-                        onClick = { onSelectWorkflow(wf.id) },
-                        label = { Text(wf.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    )
-                }
-            }
+            MaxxingDockConnectedPillGroup(
+                items = workflowFilterItems,
+                selectedPredicate = { wf -> wf?.id == selectedWorkflowId },
+                labelProvider = { wf -> wf?.name ?: strings.actionsAllRuns },
+                onSelect = { wf -> onSelectWorkflow(wf?.id) },
+                unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.weight(1f)
+            )
             if (workflows.isNotEmpty() && canDispatch) {
-                FilledTonalButton(
-                    onClick = onOpenDispatch,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(Lucide.Play, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(strings.actionsRunButton, maxLines = 1, softWrap = false)
-                }
-            }
-            IconButton(onClick = onRefresh) {
-                Icon(Lucide.RefreshCw, contentDescription = strings.actionsRefreshRuns, modifier = Modifier.size(18.dp))
+                MaxxingHeaderActionButton(
+                    label = strings.actionsRunButton,
+                    icon = Lucide.Play,
+                    onClick = onOpenDispatch
+                )
             }
         }
 
@@ -5590,36 +6352,38 @@ private fun RepoActionsTabContent(
         ) {
             when {
                 isLoading && runs == null -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(bottom = if (expressiveUiEnabled) MaxxingDockBottomInset else 0.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         MaxxingLoadingState(message = strings.actionsLoadingRuns)
                     }
                 }
                 errorMsg != null && runs.isNullOrEmpty() -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(errorMsg, color = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.height(10.dp))
-                        FilledTonalButton(onClick = onRefresh) { Text(strings.retry) }
+                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.ShieldAlert,
+                            title = errorMsg,
+                            actionLabel = strings.retry,
+                            onAction = onRefresh,
+                            iconTint = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
                 runs.isNullOrEmpty() -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Lucide.Play, contentDescription = null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(10.dp))
-                        Text(strings.actionsNoRuns, style = MaterialTheme.typography.titleMedium)
+                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        MaxxingCenteredEmptyState(
+                            icon = Lucide.Play,
+                            title = strings.actionsNoRuns
+                        )
                     }
                 }
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
+                        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(items = runs, key = { it.id }, contentType = { "workflow_run" }) { run ->
@@ -5718,6 +6482,7 @@ internal fun WorkflowRunSummaryCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WorkflowRunDetailView(
     run: WorkflowRunSummary,
@@ -5730,9 +6495,11 @@ internal fun WorkflowRunDetailView(
     onRerun: (failedOnly: Boolean) -> Unit,
     onCancel: () -> Unit,
     onOpenLogs: (WorkflowJobSummary) -> Unit,
-    highlightedJobId: Long? = null
+    highlightedJobId: Long? = null,
+    dockVisible: Boolean = true
 ) {
     val strings = appStrings()
+    val expressiveUiEnabled = LocalExpressiveUiEnabled.current
     val (statusIcon, statusTint) = actionStatusVisual(run.status, run.conclusion)
     val listState = rememberLazyListState()
     LaunchedEffect(highlightedJobId, jobs) {
@@ -5743,153 +6510,174 @@ internal fun WorkflowRunDetailView(
             }
         }
     }
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilledTonalButton(onClick = onBack) {
-                Icon(Lucide.ArrowLeft, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(strings.actionsRunsBack)
-            }
-            Text("#${run.runNumber}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (run.htmlUrl.isNotBlank()) {
-                IconButton(onClick = { openUrlInBrowser(run.htmlUrl) }) {
-                    Icon(Lucide.ExternalLink, contentDescription = strings.openInBrowser, modifier = Modifier.size(16.dp))
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!expressiveUiEnabled) {
+                    FilledTonalButton(onClick = onBack) {
+                        Icon(Lucide.ArrowLeft, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.actionsRunsBack)
+                    }
+                }
+                Text(
+                    text = "#${run.runNumber} · ${run.name}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (run.htmlUrl.isNotBlank()) {
+                    MaxxingHeaderIconButton(
+                        icon = Lucide.ExternalLink,
+                        contentDescription = strings.openInBrowser,
+                        onClick = { openUrlInBrowser(run.htmlUrl) }
+                    )
                 }
             }
-            IconButton(onClick = onRefresh) {
-                Icon(Lucide.RefreshCw, contentDescription = strings.actionsRefreshJobs, modifier = Modifier.size(18.dp))
-            }
-        }
 
-        if (isLoading && jobs == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                MaxxingLoadingState(message = strings.actionsLoadingJobs)
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            PullToRefreshBox(
+                isRefreshing = isLoading && jobs != null,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize()
             ) {
-                item(key = "run_summary_header") {
-                    ElevatedCard(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        modifier = Modifier.fillMaxWidth()
+                if (isLoading && jobs == null) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(bottom = if (expressiveUiEnabled) MaxxingDockBottomInset else 0.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        MaxxingLoadingState(message = strings.actionsLoadingJobs)
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = rememberMaxxingDockBottomPadding()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "run_summary_header") {
+                            ElevatedCard(
+                                shape = MaterialTheme.shapes.large,
+                                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(statusIcon, contentDescription = null, tint = statusTint, modifier = Modifier.size(20.dp))
-                                Text(run.displayTitle.ifBlank { run.name }, style = MaterialTheme.typography.titleMedium)
-                            }
-                            if (canManageRuns) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                                ) {
-                                    if (run.status != "completed") {
-                                        FilledTonalButton(enabled = !actionBusy, onClick = onCancel) {
-                                            Icon(Lucide.X, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(strings.actionsCancelRun)
-                                        }
-                                    } else {
-                                        FilledTonalButton(enabled = !actionBusy, onClick = { onRerun(false) }) {
-                                            Icon(Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(strings.actionsRerunAll)
-                                        }
-                                        if (run.conclusion == "failure") {
-                                            OutlinedButton(enabled = !actionBusy, onClick = { onRerun(true) }) {
-                                                Text(strings.actionsRerunFailed)
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(statusIcon, contentDescription = null, tint = statusTint, modifier = Modifier.size(20.dp))
+                                        Text(run.displayTitle.ifBlank { run.name }, style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    if (canManageRuns) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                                        ) {
+                                            if (run.status != "completed") {
+                                                FilledTonalButton(enabled = !actionBusy, onClick = onCancel) {
+                                                    Icon(Lucide.X, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(strings.actionsCancelRun)
+                                                }
+                                            } else {
+                                                FilledTonalButton(enabled = !actionBusy, onClick = { onRerun(false) }) {
+                                                    Icon(Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(strings.actionsRerunAll)
+                                                }
+                                                if (run.conclusion == "failure") {
+                                                    FilledTonalButton(enabled = !actionBusy, onClick = { onRerun(true) }) {
+                                                        Text(strings.actionsRerunFailed)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
 
-                items(items = jobs.orEmpty(), key = { it.id }, contentType = { "workflow_job" }) { job ->
-                    val (jIcon, jTint) = actionStatusVisual(job.status, job.conclusion)
-                    val logAction = jobLogAction(job.status, job.htmlUrl)
-                    val isHighlighted = job.id == highlightedJobId
-                    ElevatedCard(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (isHighlighted) {
-                                    Modifier.border(
-                                        width = 1.5.dp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        shape = MaterialTheme.shapes.large
+                        items(items = jobs.orEmpty(), key = { it.id }, contentType = { "workflow_job" }) { job ->
+                            val (jIcon, jTint) = actionStatusVisual(job.status, job.conclusion)
+                            val logAction = jobLogAction(job.status, job.htmlUrl)
+                            val isHighlighted = job.id == highlightedJobId
+                            ElevatedCard(
+                                shape = MaterialTheme.shapes.large,
+                                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isHighlighted) {
+                                            Modifier.border(
+                                                width = 1.5.dp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shape = MaterialTheme.shapes.large
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
                                     )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(jIcon, contentDescription = null, tint = jTint, modifier = Modifier.size(18.dp))
-                                Text(job.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                if (logAction == JobLogAction.OPEN_IN_BROWSER) {
-                                    FilledTonalButton(
-                                        onClick = { openUrlInBrowser(job.htmlUrl) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.actionsViewInBrowser)
+                                        Icon(jIcon, contentDescription = null, tint = jTint, modifier = Modifier.size(18.dp))
+                                        Text(job.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        if (logAction == JobLogAction.OPEN_IN_BROWSER) {
+                                            FilledTonalButton(
+                                                onClick = { openUrlInBrowser(job.htmlUrl) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(strings.actionsViewInBrowser)
+                                            }
+                                        } else {
+                                            FilledTonalButton(
+                                                onClick = { onOpenLogs(job) },
+                                                enabled = logAction == JobLogAction.DOWNLOAD,
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Icon(Lucide.FileCode, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(strings.actionsLogsButton)
+                                            }
+                                        }
                                     }
-                                } else {
-                                    FilledTonalButton(
-                                        onClick = { onOpenLogs(job) },
-                                        enabled = logAction == JobLogAction.DOWNLOAD,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                    ) {
-                                        Icon(Lucide.FileCode, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.actionsLogsButton)
+                                    if (logAction != JobLogAction.DOWNLOAD) {
+                                        Text(
+                                            strings.actionsLogsAfterJobFinishes,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                }
-                            }
-                            if (logAction != JobLogAction.DOWNLOAD) {
-                                Text(
-                                    strings.actionsLogsAfterJobFinishes,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            job.steps.forEach { step ->
-                                val (sIcon, sTint) = actionStatusVisual(step.status, step.conclusion)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(start = 8.dp)
-                                ) {
-                                    Icon(sIcon, contentDescription = null, tint = sTint, modifier = Modifier.size(14.dp))
-                                    Text(
-                                        text = "${step.number}. ${step.name}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    job.steps.forEach { step ->
+                                        val (sIcon, sTint) = actionStatusVisual(step.status, step.conclusion)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(start = 8.dp)
+                                        ) {
+                                            Icon(sIcon, contentDescription = null, tint = sTint, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = "${step.number}. ${step.name}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -5897,38 +6685,62 @@ internal fun WorkflowRunDetailView(
                 }
             }
         }
-    }
-}
 
-@Composable
-internal fun WorkflowLogViewer(
-    job: WorkflowJobSummary,
-    logs: String?,
-    isLoading: Boolean,
-    onBack: () -> Unit
-) {
-    val strings = appStrings()
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton(onClick = onBack) {
-                Icon(Lucide.ArrowLeft, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(strings.actionsJobsBack)
-            }
-            Text(job.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        when {
-            isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                MaxxingLoadingState(message = strings.actionsLoadingLogs)
-            }
-            logs.isNullOrBlank() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(strings.actionsNoLogs, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            else -> CodeViewer(
-                code = logs,
-                filename = "${job.name}.log",
-                modifier = Modifier.weight(1f).fillMaxWidth()
+        if (expressiveUiEnabled) {
+            val firstLogJob = jobs.orEmpty().firstOrNull { jobLogAction(it.status, it.htmlUrl) == JobLogAction.DOWNLOAD }
+            val centerPillShape = rememberConnectedPillShape(
+                index = 1,
+                count = 2,
+                pressed = false,
+                outerRadius = 22.dp,
+                innerRadius = 6.dp,
+                keepOuterConcentric = true
             )
+            MaxxingDockAppearTransition(
+                visible = dockVisible,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                MaxxingDockThreeSlotBar(
+                    onBack = onBack,
+                    centerContent = {
+                        Surface(
+                            shape = centerPillShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.height(44.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(statusIcon, contentDescription = null, tint = statusTint, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "#${run.runNumber}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    },
+                    rightContent = {
+                        MaxxingDockCircleButton(
+                            icon = Lucide.FileCode,
+                            contentDescription = strings.actionsLogsButton,
+                            enabled = firstLogJob != null,
+                            onClick = { if (firstLogJob != null) onOpenLogs(firstLogJob) },
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                )
+            }
         }
     }
 }
@@ -5954,12 +6766,30 @@ private fun DispatchWorkflowDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box {
-                    OutlinedButton(
+                    Surface(
                         onClick = { showWfMenu = true },
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(MaxxingHeaderControlHeight)
                     ) {
-                        Text(selectedWf?.name ?: strings.actionsSelectWorkflow, modifier = Modifier.weight(1f))
-                        Icon(Lucide.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = selectedWf?.name ?: strings.actionsSelectWorkflow,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Lucide.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
                     }
                     DropdownMenu(expanded = showWfMenu, onDismissRequest = { showWfMenu = false }) {
                         workflows.forEach { wf ->
