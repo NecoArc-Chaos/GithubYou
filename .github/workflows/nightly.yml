@@ -19,7 +19,7 @@ jobs:
   nightly:
     name: Build & Publish Nightly (APK & AppImage)
     runs-on: ubuntu-latest
-    if: github.repository == 'neutron42-jp/github-mobile-maxxing'
+    if: github.repository == 'NecoArc-Chaos/GithubYou'
 
     steps:
       - name: Checkout repository
@@ -109,9 +109,9 @@ jobs:
       - name: Prepare Nightly Artifacts
         if: steps.check_up_to_date.outputs.skip != 'true'
         run: |
-          cp androidApp/build/outputs/apk/release/androidApp-release.apk github-mobile-maxxing-nightly.apk
-          cp composeApp/build/compose/binaries/main/appimage/github-mobile-maxxing-x86_64.AppImage github-mobile-maxxing-nightly-x86_64.AppImage
-          sha256sum github-mobile-maxxing-nightly.apk github-mobile-maxxing-nightly-x86_64.AppImage > nightly-checksums.txt
+          cp androidApp/build/outputs/apk/release/androidApp-release.apk githubyou-nightly.apk
+          cp composeApp/build/compose/binaries/main/appimage/githubyou-x86_64.AppImage githubyou-nightly-x86_64.AppImage
+          sha256sum githubyou-nightly.apk githubyou-nightly-x86_64.AppImage > nightly-checksums.txt
 
       - name: Update Nightly Tag & Publish Prerelease
         if: steps.check_up_to_date.outputs.skip != 'true'
@@ -138,8 +138,8 @@ jobs:
           git push origin refs/tags/nightly --force
 
           gh release create nightly \
-            github-mobile-maxxing-nightly.apk \
-            github-mobile-maxxing-nightly-x86_64.AppImage \
+            githubyou-nightly.apk \
+            githubyou-nightly-x86_64.AppImage \
             --prerelease \
-            --title "github-mobile-maxxing v${ANDROID_VERSION_NAME}" \
+            --title "GithubYou v${ANDROID_VERSION_NAME}" \
             --notes-file nightly-notes.md

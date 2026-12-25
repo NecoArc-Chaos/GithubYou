@@ -1,7 +1,7 @@
 import XCTest
 
 /// Deep-link and external-link E2E assertions. The URL is delivered from outside by
-/// `xcrun simctl openurl booted githubmaxxing://thread/...`, so these
+/// `xcrun simctl openurl booted githubyou://thread/...`, so these
 /// tests attach to the already-running app with `activate()` instead of relaunching it.
 final class DeepLinkE2ETests: XCTestCase {
     override func setUp() { continueAfterFailure = false }

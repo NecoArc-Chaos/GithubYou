@@ -62,7 +62,7 @@ val hasReleaseKeystore = resolvedStoreFile != null &&
     !resolvedKeyPassword.isNullOrBlank()
 
 android {
-    namespace = "dev.maxxing.github.app"
+    namespace = "dev.githubyou.app"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -70,7 +70,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.maxxing.github.app"
+        applicationId = "dev.githubyou.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = resolvedVersionCode

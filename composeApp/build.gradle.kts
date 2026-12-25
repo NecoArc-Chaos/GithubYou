@@ -56,14 +56,14 @@ val generateMaxxingConfig by tasks.registering {
     inputs.property("commitSha", resolvedCommitSha)
     outputs.dir(outDir)
     doLast {
-        val dir = outDir.get().asFile.resolve("dev/maxxing/github/app")
+        val dir = outDir.get().asFile.resolve("dev/githubyou/app")
         dir.mkdirs()
         val safeClientId = escapeKotlinStringLiteral(defaultGitHubClientId)
         val safeVersionName = escapeKotlinStringLiteral(resolvedAppVersionName)
         val safeCommitSha = escapeKotlinStringLiteral(resolvedCommitSha)
         dir.resolve("MaxxingBuildConfig.kt").writeText(
             """
-            package dev.maxxing.github.app
+            package dev.githubyou.app
 
             internal object MaxxingBuildConfig {
                 const val DEFAULT_GITHUB_CLIENT_ID: String = "$safeClientId"
@@ -77,7 +77,7 @@ val generateMaxxingConfig by tasks.registering {
 
 kotlin {
     androidLibrary {
-        namespace = "dev.maxxing.github.app.shared"
+        namespace = "dev.githubyou.app.shared"
         compileSdk {
             version = release(37) {
                 minorApiLevel = 2
@@ -155,20 +155,20 @@ kotlin {
 }
 
 compose.resources {
-    packageOfResClass = "dev.maxxing.github.app.resources"
+    packageOfResClass = "dev.githubyou.app.resources"
 }
 
 compose.desktop {
     application {
-        mainClass = "dev.maxxing.github.app.MainKt"
+        mainClass = "dev.githubyou.app.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage)
-            packageName = "github-mobile-maxxing"
+            packageName = "githubyou"
             packageVersion = "1.0.0"
             description = "Fast Material 3 Expressive GitHub Client"
             modules("java.instrument", "java.management", "jdk.unsupported", "jdk.crypto.ec")
             linux {
-                packageName = "github-mobile-maxxing"
+                packageName = "githubyou"
                 iconFile.set(project.file("src/desktopMain/resources/app-icon.png"))
                 shortcut = true
             }
@@ -201,7 +201,7 @@ tasks.register<Exec>("packageLinuxAppImage") {
     dependsOn("createDistributable")
     workingDir = rootProject.projectDir
     doFirst {
-        val releaseFile = file("build/compose/binaries/main/app/github-mobile-maxxing/lib/runtime/release")
+        val releaseFile = file("build/compose/binaries/main/app/githubyou/lib/runtime/release")
         val versionLine = releaseFile.takeIf { it.exists() }
             ?.readLines()
             ?.firstOrNull { it.startsWith("JAVA_VERSION=") }

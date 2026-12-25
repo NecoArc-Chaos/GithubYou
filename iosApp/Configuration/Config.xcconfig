@@ -2,9 +2,9 @@
 // Machine- or person-specific values (TEAM_ID etc.) go in Local.xcconfig, which is gitignored.
 
 // Bundle ID of the iOS app. It is deliberately NOT the Android applicationId
-// (`dev.maxxing.github.app`), which stays unchanged. Changing it after a release resets the Keychain
+// (`dev.githubyou.app`), which stays unchanged. Changing it after a release resets the Keychain
 // item and the APNs device token, so keep it stable once distributed.
-BUNDLE_ID = io.github.neutron42-jp.gitmax
+BUNDLE_ID = dev.githubyou.app
 MARKETING_VERSION = 1.0
 CURRENT_PROJECT_VERSION = 1
 

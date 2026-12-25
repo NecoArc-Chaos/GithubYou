@@ -1,4 +1,4 @@
-rootProject.name = "github-mobile-maxxing"
+rootProject.name = "GithubYou"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {

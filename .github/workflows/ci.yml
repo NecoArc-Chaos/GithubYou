@@ -91,8 +91,8 @@ jobs:
 
       - name: Verify Linux AppImage artifact generated
         run: |
-          test -x composeApp/build/compose/binaries/main/appimage/github-mobile-maxxing-x86_64.AppImage
-          grep -qE '^JAVA_VERSION="(2[1-9]|[3-9][0-9])' composeApp/build/compose/binaries/main/app/github-mobile-maxxing/lib/runtime/release
+          test -x composeApp/build/compose/binaries/main/appimage/githubyou-x86_64.AppImage
+          grep -qE '^JAVA_VERSION="(2[1-9]|[3-9][0-9])' composeApp/build/compose/binaries/main/app/githubyou/lib/runtime/release
 
       - name: Upload Desktop test results
         if: always()
@@ -103,16 +103,16 @@ jobs:
           if-no-files-found: ignore
 
       - name: Stage named Release APK artifact
-        run: cp androidApp/build/outputs/apk/release/androidApp-release.apk github-mobile-maxxing-release.apk
+        run: cp androidApp/build/outputs/apk/release/androidApp-release.apk githubyou-release.apk
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: github-mobile-maxxing-release-apk
-          path: github-mobile-maxxing-release.apk
+          name: githubyou-release-apk
+          path: githubyou-release.apk
 
       - name: Upload Linux AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: github-mobile-maxxing-linux-appimage
-          path: composeApp/build/compose/binaries/main/appimage/github-mobile-maxxing-x86_64.AppImage
+          name: githubyou-linux-appimage
+          path: composeApp/build/compose/binaries/main/appimage/githubyou-x86_64.AppImage

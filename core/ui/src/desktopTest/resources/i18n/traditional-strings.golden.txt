@@ -675,7 +675,7 @@ languageLabel	顯示語言
 languageName	繁體中文
 languageSectionTitle	語言
 linkHandlingDefaultDesc	在“預設開啟”中啟用 github.com，網頁連結即可直接在此應用中開啟。
-linkHandlingEnabledDesc	github.com 連結已設定為在 github-mobile-maxxing 中開啟。
+linkHandlingEnabledDesc	github.com 連結已設定為在 GithubYou 中開啟。
 linkHandlingOfficialClaimsDesc	官方 GitHub Mobile 目前佔用了 github.com 連結。請先在其設定中關閉“開啟支援的連結”，再在此啟用 github.com。
 linkHandlingOfficialInstalledDesc	已安裝官方 GitHub Mobile。若它攔截 github.com 連結，請先解除關聯，再為此應用啟用 github.com。
 linkHandlingTitle	GitHub 連結處理

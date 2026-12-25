@@ -105,16 +105,16 @@ jobs:
 
       - name: Prepare Release Artifacts
         run: |
-          cp androidApp/build/outputs/apk/release/androidApp-release.apk github-mobile-maxxing-release.apk
-          cp composeApp/build/compose/binaries/main/appimage/github-mobile-maxxing-x86_64.AppImage github-mobile-maxxing-x86_64.AppImage
+          cp androidApp/build/outputs/apk/release/androidApp-release.apk githubyou-release.apk
+          cp composeApp/build/compose/binaries/main/appimage/githubyou-x86_64.AppImage githubyou-x86_64.AppImage
 
       - name: Upload APK & AppImage artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-android-linux
           path: |
-            github-mobile-maxxing-release.apk
-            github-mobile-maxxing-x86_64.AppImage
+            githubyou-release.apk
+            githubyou-x86_64.AppImage
           if-no-files-found: error
 
   build-ios:
@@ -163,13 +163,13 @@ jobs:
           fi
 
       - name: Build unsigned iOS IPA
-        run: bash scripts/package-ios-ipa.sh github-mobile-maxxing-release.ipa
+        run: bash scripts/package-ios-ipa.sh githubyou-release.ipa
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-ios-ipa
-          path: github-mobile-maxxing-release.ipa
+          path: githubyou-release.ipa
           if-no-files-found: error
 
   publish:
@@ -205,15 +205,15 @@ jobs:
           : "${TAG_NAME:?release tag was not validated}"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" \
-              release-artifacts/github-mobile-maxxing-release.apk \
-              release-artifacts/github-mobile-maxxing-x86_64.AppImage \
-              release-artifacts/github-mobile-maxxing-release.ipa \
+              release-artifacts/githubyou-release.apk \
+              release-artifacts/githubyou-x86_64.AppImage \
+              release-artifacts/githubyou-release.ipa \
               --clobber
           else
             gh release create "$TAG_NAME" \
-              release-artifacts/github-mobile-maxxing-release.apk \
-              release-artifacts/github-mobile-maxxing-x86_64.AppImage \
-              release-artifacts/github-mobile-maxxing-release.ipa \
-              --title "github-mobile-maxxing $TAG_NAME" \
+              release-artifacts/githubyou-release.apk \
+              release-artifacts/githubyou-x86_64.AppImage \
+              release-artifacts/githubyou-release.ipa \
+              --title "GithubYou $TAG_NAME" \
               --generate-notes
           fi

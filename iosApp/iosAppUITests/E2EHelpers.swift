@@ -10,7 +10,7 @@ enum E2E {
         if let configured = ProcessInfo.processInfo.environment["MAXXING_E2E_REPO"], !configured.isEmpty {
             return configured
         }
-        return "neutron42-jp/github-mobile-maxxing"
+        return "NecoArc-Chaos/GithubYou"
     }
 }
 

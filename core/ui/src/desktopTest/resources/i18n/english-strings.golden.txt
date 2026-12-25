@@ -675,7 +675,7 @@ languageLabel	Display language
 languageName	English
 languageSectionTitle	Language
 linkHandlingDefaultDesc	Enable github.com under Open by default so web links launch directly in this app.
-linkHandlingEnabledDesc	github.com links are set to open in github-mobile-maxxing.
+linkHandlingEnabledDesc	github.com links are set to open in GithubYou.
 linkHandlingOfficialClaimsDesc	Official GitHub Mobile currently claims github.com links. Disable "Open supported links" there first, then enable github.com here.
 linkHandlingOfficialInstalledDesc	Official GitHub Mobile is installed. Unlink it if it intercepts github.com links, then enable github.com for this app.
 linkHandlingTitle	GitHub Link Handling

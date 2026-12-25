@@ -24,7 +24,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="github-mobile-maxxing"
+        android:label="GithubYou"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -44,7 +44,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="thread"
-                    android:scheme="githubmaxxing" />
+                    android:scheme="githubyou" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -57,7 +57,7 @@
         </activity>
 
         <receiver
-            android:name="dev.maxxing.github.app.notifications.NotificationActionReceiver"
+            android:name="dev.githubyou.app.notifications.NotificationActionReceiver"
             android:exported="false" />
 
         <provider

@@ -2,14 +2,14 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIST_DIR="$ROOT_DIR/composeApp/build/compose/binaries/main/app/github-mobile-maxxing"
+DIST_DIR="$ROOT_DIR/composeApp/build/compose/binaries/main/app/githubyou"
 ICON_FILE="$ROOT_DIR/composeApp/src/desktopMain/resources/app-icon.png"
 WORK_DIR="$ROOT_DIR/composeApp/build/compose/appimage"
 APPDIR="$WORK_DIR/AppDir"
 OUT_DIR="$ROOT_DIR/composeApp/build/compose/binaries/main/appimage"
-OUT_FILE="$OUT_DIR/github-mobile-maxxing-x86_64.AppImage"
+OUT_FILE="$OUT_DIR/githubyou-x86_64.AppImage"
 
-if [ ! -x "$DIST_DIR/bin/github-mobile-maxxing" ]; then
+if [ ! -x "$DIST_DIR/bin/githubyou" ]; then
     echo "Distributable not found at $DIST_DIR; run :composeApp:createDistributable first." >&2
     exit 1
 fi
@@ -18,23 +18,23 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr" "$OUT_DIR"
 
 cp -a "$DIST_DIR/." "$APPDIR/usr/"
-cp "$ICON_FILE" "$APPDIR/github-mobile-maxxing.png"
+cp "$ICON_FILE" "$APPDIR/githubyou.png"
 cp "$ICON_FILE" "$APPDIR/.DirIcon"
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/bin/github-mobile-maxxing" "$@"
+exec "$HERE/usr/bin/githubyou" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
 
-cat > "$APPDIR/github-mobile-maxxing.desktop" <<'EOF'
+cat > "$APPDIR/githubyou.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=github-mobile-maxxing
-Comment=Fast Material 3 Expressive GitHub Client
-Exec=github-mobile-maxxing
-Icon=github-mobile-maxxing
+Name=GithubYou
+Comment=A fast Material 3 Expressive GitHub client
+Exec=githubyou
+Icon=githubyou
 Categories=Development;Utility;
 Terminal=false
 EOF

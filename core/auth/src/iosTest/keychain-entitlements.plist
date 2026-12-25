@@ -4,7 +4,7 @@
 <dict>
     <key>keychain-access-groups</key>
     <array>
-        <string>dev.maxxing.github.auth.test</string>
+        <string>dev.githubyou.auth.test</string>
     </array>
 </dict>
 </plist>

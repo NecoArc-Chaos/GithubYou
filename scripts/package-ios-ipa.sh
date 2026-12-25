@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT_FILE="${1:-$ROOT_DIR/iosApp/build/ipa/github-mobile-maxxing-release.ipa}"
+OUT_FILE="${1:-$ROOT_DIR/iosApp/build/ipa/githubyou-release.ipa}"
 
 case "$OUT_FILE" in
   /*) ;;

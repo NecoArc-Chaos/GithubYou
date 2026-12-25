@@ -21,7 +21,7 @@ jobs:
     name: Build & Attach Nightly IPA
     runs-on: macos-15
     timeout-minutes: 35
-    if: github.repository == 'neutron42-jp/github-mobile-maxxing'
+    if: github.repository == 'NecoArc-Chaos/GithubYou'
 
     steps:
       - name: Checkout repository
@@ -40,7 +40,7 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ] \
             && [ -n "$NIGHTLY_SHA" ] \
             && [ "$NIGHTLY_SHA" = "$HEAD_SHA" ] \
-            && gh release view nightly --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'github-mobile-maxxing-nightly.ipa'; then
+            && gh release view nightly --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'githubyou-nightly.ipa'; then
             echo "Nightly IPA already matches main ($HEAD_SHA); skipping scheduled rebuild."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -88,7 +88,7 @@ jobs:
 
       - name: Build unsigned iOS IPA
         if: steps.check_up_to_date.outputs.skip != 'true'
-        run: bash scripts/package-ios-ipa.sh github-mobile-maxxing-nightly.ipa
+        run: bash scripts/package-ios-ipa.sh githubyou-nightly.ipa
 
       - name: Attach IPA to Latest Nightly Release & Update Checksums
         if: steps.check_up_to_date.outputs.skip != 'true'
@@ -112,16 +112,16 @@ jobs:
             exit 1
           fi
 
-          gh release upload nightly github-mobile-maxxing-nightly.ipa --clobber
+          gh release upload nightly githubyou-nightly.ipa --clobber
 
-          IPA_SHA="$(shasum -a 256 github-mobile-maxxing-nightly.ipa | awk '{print $1}')"
+          IPA_SHA="$(shasum -a 256 githubyou-nightly.ipa | awk '{print $1}')"
           export IPA_SHA
           python3 - <<'PY'
           import os
           import re
           import subprocess
 
-          ipa_name = "github-mobile-maxxing-nightly.ipa"
+          ipa_name = "githubyou-nightly.ipa"
           ipa_sha = os.environ["IPA_SHA"]
           new_line = f"{ipa_sha}  {ipa_name}"
 

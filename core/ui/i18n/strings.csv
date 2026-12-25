@@ -108,7 +108,7 @@ languageSectionTitle,,Language,言語,语言,語言
 languageLabel,,Display language,表示言語,显示语言,顯示語言
 languageDesc,,Switch the UI display language immediately.,アプリの UI 表示言語を即座に切り替えます。,即时切换应用界面的显示语言。,即時切換應用介面的顯示語言。
 linkHandlingTitle,,GitHub Link Handling,GitHub リンクの開き方,GitHub 链接处理,GitHub 連結處理
-linkHandlingEnabledDesc,,github.com links are set to open in github-mobile-maxxing.,github.com のリンクは github-mobile-maxxing で開くよう設定されています。,github.com 链接已设置为在 github-mobile-maxxing 中打开。,github.com 連結已設定為在 github-mobile-maxxing 中開啟。
+linkHandlingEnabledDesc,,github.com links are set to open in GithubYou.,github.com のリンクは GithubYou で開くよう設定されています。,github.com 链接已设置为在 GithubYou 中打开。,github.com 連結已設定為在 GithubYou 中開啟。
 linkHandlingOfficialClaimsDesc,,"Official GitHub Mobile currently claims github.com links. Disable ""Open supported links"" there first, then enable github.com here.",公式 GitHub Mobile アプリが github.com リンクに関連付けられています。先に公式アプリ側で対応リンクを開く設定を無効にしてから、こちらを有効にしてください。,官方 GitHub Mobile 目前占用了 github.com 链接。请先在其设置中关闭“打开支持的链接”，再在此启用 github.com。,官方 GitHub Mobile 目前佔用了 github.com 連結。請先在其設定中關閉“開啟支援的連結”，再在此啟用 github.com。
 linkHandlingOfficialInstalledDesc,,"Official GitHub Mobile is installed. Unlink it if it intercepts github.com links, then enable github.com for this app.",公式 GitHub Mobile アプリがインストールされています。リンクが奪われる場合は関連付けを解除し、このアプリで github.com を有効にしてください。,已安装官方 GitHub Mobile。若它拦截 github.com 链接，请先解除关联，再为此应用启用 github.com。,已安裝官方 GitHub Mobile。若它攔截 github.com 連結，請先解除關聯，再為此應用啟用 github.com。
 linkHandlingDefaultDesc,,Enable github.com under Open by default so web links launch directly in this app.,デフォルトで開く設定から github.com を有効にすると、Web リンクをこのアプリで直接開けます。,在“默认打开”中启用 github.com，网页链接即可直接在此应用中打开。,在“預設開啟”中啟用 github.com，網頁連結即可直接在此應用中開啟。
