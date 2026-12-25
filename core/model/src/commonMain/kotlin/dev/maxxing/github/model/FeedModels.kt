@@ -39,6 +39,16 @@ enum class FeedSourceOption(
         urlModifiable = true,
         supportsTrendingFilters = true
     ),
+    /**
+     * GitHub's own Trending page (github.com/trending). It is the canonical ranking with real
+     * "stars today/week/month" deltas, read from the public HTML since GitHub exposes no JSON API.
+     */
+    GITHUB_TRENDING_WEB(
+        id = "GITHUB_TRENDING_WEB",
+        defaultBaseUrl = "https://github.com/",
+        urlModifiable = true,
+        supportsTrendingFilters = true
+    ),
     KOMI_TOP_CHARTS(
         id = "KOMI_TOP_CHARTS",
         defaultBaseUrl = "https://api.github-store.org/v1/"
@@ -46,12 +56,6 @@ enum class FeedSourceOption(
     KOMI_DISCOVER(
         id = "KOMI_DISCOVER",
         defaultBaseUrl = "https://api.github-store.org/v1/"
-    ),
-    OSS_INSIGHT(
-        id = "OSS_INSIGHT",
-        defaultBaseUrl = "https://api.ossinsight.io/v1/",
-        urlModifiable = true,
-        supportsTrendingFilters = true
     ),
     HACKER_NEWS_SHOWHN(
         id = "HACKER_NEWS_SHOWHN",
@@ -69,7 +73,7 @@ enum class FeedSourceOption(
     ),
     REDDIT_TOP(
         id = "REDDIT_TOP",
-        defaultBaseUrl = "",
+        defaultBaseUrl = "https://www.reddit.com/",
         urlModifiable = true
     ),
     GITHUB_EVENTS(
@@ -82,8 +86,8 @@ enum class FeedSourceOption(
             entries.firstOrNull { it.id == value } ?: defaultsFor(FeedTab.TRENDING)
 
         fun defaultsFor(tab: FeedTab): FeedSourceOption = when (tab) {
-            FeedTab.TRENDING -> GITHUB_SEARCH
-            FeedTab.FEATURED -> OSS_INSIGHT
+            FeedTab.TRENDING -> GITHUB_TRENDING_WEB
+            FeedTab.FEATURED -> GITHUB_TRENDING_WEB
             FeedTab.FOLLOWING -> GITHUB_EVENTS
         }
 
@@ -91,13 +95,13 @@ enum class FeedSourceOption(
         fun optionsFor(tab: FeedTab): List<FeedSourceOption> = when (tab) {
             FeedTab.TRENDING -> listOf(
                 GITHUB_SEARCH,
+                GITHUB_TRENDING_WEB,
                 GITHUB_TRENDING_API,
                 KOMI_TOP_CHARTS,
-                KOMI_DISCOVER,
-                OSS_INSIGHT
+                KOMI_DISCOVER
             )
             FeedTab.FEATURED -> listOf(
-                OSS_INSIGHT,
+                GITHUB_TRENDING_WEB,
                 HACKER_NEWS_SHOWHN,
                 NPM_REGISTRY,
                 LOBSTERS,
@@ -204,7 +208,7 @@ data class DiscoverItem(
     val forks: Int = 0,
     val topics: List<String> = emptyList(),
     val ownerAvatarUrl: String? = null,
-    /** Momentum metric provided by GitHub Trending API / OSS Insight / Komi. */
+    /** Momentum metric provided by the GitHub Trending sources / Komi. */
     val starDelta: StarDelta? = null,
     /** Community or package signal for HN / Reddit / npm / Lobsters. */
     val communitySignal: CommunitySignal? = null

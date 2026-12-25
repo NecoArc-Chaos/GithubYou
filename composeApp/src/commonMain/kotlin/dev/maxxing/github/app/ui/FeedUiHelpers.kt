@@ -8,7 +8,7 @@ internal fun feedSourceLabel(strings: AppStrings, source: FeedSourceOption): Str
     FeedSourceOption.GITHUB_TRENDING_API -> strings.feedSourceGithubTrendingApi
     FeedSourceOption.KOMI_TOP_CHARTS -> strings.feedSourceKomiTopCharts
     FeedSourceOption.KOMI_DISCOVER -> strings.feedSourceKomiDiscover
-    FeedSourceOption.OSS_INSIGHT -> strings.feedSourceOssInsight
+    FeedSourceOption.GITHUB_TRENDING_WEB -> strings.feedSourceGithubTrendingWeb
     FeedSourceOption.HACKER_NEWS_SHOWHN -> strings.feedSourceHnShowhn
     FeedSourceOption.NPM_REGISTRY -> strings.feedSourceNpmRegistry
     FeedSourceOption.LOBSTERS -> strings.feedSourceLobsters
@@ -21,7 +21,7 @@ internal fun feedSourceDescription(strings: AppStrings, source: FeedSourceOption
     FeedSourceOption.GITHUB_TRENDING_API -> strings.feedSourceDescGithubTrendingApi
     FeedSourceOption.KOMI_TOP_CHARTS -> strings.feedSourceDescKomiTopCharts
     FeedSourceOption.KOMI_DISCOVER -> strings.feedSourceDescKomiDiscover
-    FeedSourceOption.OSS_INSIGHT -> strings.feedSourceDescOssInsight
+    FeedSourceOption.GITHUB_TRENDING_WEB -> strings.feedSourceDescGithubTrendingWeb
     FeedSourceOption.HACKER_NEWS_SHOWHN -> strings.feedSourceDescHnShowhn
     FeedSourceOption.NPM_REGISTRY -> strings.feedSourceDescNpmRegistry
     FeedSourceOption.LOBSTERS -> strings.feedSourceDescLobsters

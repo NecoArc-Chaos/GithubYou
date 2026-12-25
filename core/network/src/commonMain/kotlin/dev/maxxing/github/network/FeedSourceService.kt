@@ -97,7 +97,7 @@ class FeedSourceService(
                         if (!isConfigured(FeedSourceOption.GITHUB_TRENDING_API, config.customBaseUrl)) emptyList()
                         else fetchGitHubTrendingApi(config, forceFresh)
                     }
-                    FeedSourceOption.OSS_INSIGHT -> fetchOssInsight(config, forceFresh)
+                    FeedSourceOption.GITHUB_TRENDING_WEB -> fetchGitHubTrendingWeb(config, forceFresh)
                     FeedSourceOption.KOMI_TOP_CHARTS -> fetchKomiTopCharts(config, forceFresh)
                     FeedSourceOption.KOMI_DISCOVER -> fetchKomiDiscoverFeed(config, forceFresh)
                     FeedSourceOption.GITHUB_SEARCH -> searchGitHub(config, forceFresh)
@@ -111,7 +111,7 @@ class FeedSourceService(
             cached(cacheKey("featured", config), forceFresh) {
                 when (config.source) {
                     FeedSourceOption.GITHUB_SEARCH -> searchGitHub(config, forceFresh)
-                    FeedSourceOption.OSS_INSIGHT -> fetchOssInsight(config, forceFresh)
+                    FeedSourceOption.GITHUB_TRENDING_WEB -> fetchGitHubTrendingWeb(config, forceFresh)
                     FeedSourceOption.HACKER_NEWS_SHOWHN -> fetchHackerNewsShowHN(forceFresh)
                     FeedSourceOption.NPM_REGISTRY -> fetchNpmRegistry(config, forceFresh)
                     FeedSourceOption.LOBSTERS -> fetchLobsters(config, forceFresh)
@@ -347,61 +347,33 @@ class FeedSourceService(
         return null
     }
 
-    // ── OSS Insight — /v1/trends/repos/?period=&language= ──────────────────
+    // ── GitHub Trending page — github.com/trending (HTML, no official API) ────
 
-    private suspend fun fetchOssInsight(cfg: FeedSourceConfig, forceFresh: Boolean): List<DiscoverItem> {
-        val source = FeedSourceOption.OSS_INSIGHT
-        val base = baseUrlFor(source, cfg.customBaseUrl)
-        val langParam = if (cfg.trendingLanguage == "All") {
-            ""
-        } else {
-            "&language=" + cfg.trendingLanguage.encodeURLParameter()
+    private suspend fun fetchGitHubTrendingWeb(cfg: FeedSourceConfig, forceFresh: Boolean): List<DiscoverItem> {
+        val source = FeedSourceOption.GITHUB_TRENDING_WEB
+        val base = baseUrlFor(source, if (source.urlModifiable) cfg.customBaseUrl else "")
+        if (base.isEmpty()) return emptyList()
+        val since = when (cfg.trendingRange) {
+            "Weekly" -> "weekly"
+            "Monthly" -> "monthly"
+            else -> "daily"
         }
-        val period = when (cfg.trendingRange) {
-            "Weekly" -> "past_7_days"
-            "Monthly" -> "past_1_month"
-            else -> "past_24_hours"
-        }
-        val periodLabel = when (cfg.trendingRange) {
-            "Weekly" -> "week"
-            "Monthly" -> "month"
+        val periodLabel = when (since) {
+            "weekly" -> "week"
+            "monthly" -> "month"
             else -> "day"
         }
-        val url = "${base}trends/repos/?period=$period$langParam"
-        return runCatching {
-            val body = requestText(url, forceFresh) ?: return@runCatching emptyList<DiscoverItem>()
-            val env = json.parseToJsonElement(body) as? JsonObject
-                ?: return@runCatching emptyList<DiscoverItem>()
-            val data = env["data"] as? JsonObject
-                ?: return@runCatching emptyList<DiscoverItem>()
-            val rows = data["rows"] as? JsonArray
-                ?: return@runCatching emptyList<DiscoverItem>()
-            rows.mapNotNull { rowElement ->
-                (rowElement as? JsonObject)?.toDiscoverItem(periodLabel)
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun JsonObject.toDiscoverItem(periodLabel: String): DiscoverItem {
-        val repoName = rowStr("repo_name").ifBlank { "unknown/repo" }
-        val owner = repoName.substringBefore('/', "unknown")
-        val repo = repoName.substringAfter('/', "repo")
-        val stars = rowStr("stars").extractInt()
-        val forks = rowStr("forks").extractInt()
-        val totalScore = rowStr("total_score").extractInt()
-        return DiscoverItem(
-            id = DiscoverItem.stableId(owner, repo),
-            source = FeedSourceOption.OSS_INSIGHT,
-            owner = owner,
-            repo = repo,
-            htmlUrl = "https://github.com/$repoName",
-            description = rowStr("description").takeIf { it.isNotBlank() },
-            language = rowStr("primary_language").takeIf { it.isNotBlank() },
-            stars = stars,
-            forks = forks,
-            ownerAvatarUrl = "https://avatars.githubusercontent.com/$owner",
-            starDelta = if (totalScore > 0) StarDelta(totalScore, periodLabel) else null
-        )
+        val langPath = if (cfg.trendingLanguage == "All") {
+            ""
+        } else {
+            "/" + cfg.trendingLanguage.lowercase().encodeURLParameter()
+        }
+        val body = requestText(
+            url = "${base}trending$langPath?since=$since",
+            forceFresh = forceFresh,
+            accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"
+        ) ?: return emptyList()
+        return GitHubTrendingHtmlParser.parse(body, source, periodLabel)
     }
 
     private fun JsonObject.rowStr(key: String): String =
@@ -661,7 +633,14 @@ class FeedSourceService(
         }.distinctBy { it.id }
     }
 
-    // ── Reddit JSON ────────────────────────────────────────────────────────
+    // ── Reddit Atom feed ───────────────────────────────────────────────────
+
+    private data class RedditHit(
+        val entry: RedditAtomParser.Entry,
+        val owner: String,
+        val repo: String,
+        val subreddit: String
+    )
 
     private suspend fun fetchRedditTop(cfg: FeedSourceConfig, forceFresh: Boolean): List<DiscoverItem> {
         val source = FeedSourceOption.REDDIT_TOP
@@ -669,46 +648,57 @@ class FeedSourceService(
         if (base.isEmpty()) return emptyList()
         val subs = listOf("programming", "androiddev", "MachineLearning")
         val limit = if (forceFresh) 30 else 25
-        val all = mutableListOf<Triple<RedditJsonParser.ParsedPost, String, String>>()
+        val hits = mutableListOf<RedditHit>()
         for (sub in subs) {
-            val url = "${base}r/$sub/top.json?t=week&limit=$limit"
-            val body = requestText(url, forceFresh) ?: continue
-            val posts = RedditJsonParser.parseTopPosts(body)
-            for (post in posts) {
-                val parsed = HnLinkParser.parseGitHubRepo(post.url) ?: continue
-                all += Triple(post, parsed.first, parsed.second)
-            }
-        }
-        return all
-            .sortedByDescending { it.first.score }
-            .map { (post, owner, repoName) ->
-                DiscoverItem(
-                    id = DiscoverItem.stableId(owner, repoName),
-                    source = source,
-                    owner = owner,
-                    repo = repoName,
-                    htmlUrl = "https://github.com/$owner/$repoName",
-                    ownerAvatarUrl = "https://avatars.githubusercontent.com/$owner",
-                    description = post.subreddit,
-                    communitySignal = CommunitySignal(
-                        platform = CommunitySignal.Platform.REDDIT,
-                        postTitle = post.title,
-                        postUrl = post.url,
-                        score = post.score,
-                        subreddit = post.subreddit,
-                        author = null
-                    )
+            val url = "${base}r/$sub/top/.rss?t=week&limit=$limit"
+            val body = requestText(
+                url = url,
+                forceFresh = forceFresh,
+                accept = "application/atom+xml, application/xml;q=0.9, */*;q=0.8"
+            ) ?: continue
+            for (entry in RedditAtomParser.parseEntries(body)) {
+                val text = entry.title + "\n" + entry.contentHtml
+                val parsed = HnLinkParser.parseGitHubRepoFromText(text) ?: continue
+                hits += RedditHit(
+                    entry = entry,
+                    owner = parsed.first,
+                    repo = parsed.second,
+                    subreddit = entry.permalink.substringAfter("/r/", "").substringBefore('/').ifBlank { sub }
                 )
             }
+        }
+        return hits.map { (entry, owner, repoName, subreddit) ->
+            DiscoverItem(
+                id = DiscoverItem.stableId(owner, repoName),
+                source = source,
+                owner = owner,
+                repo = repoName,
+                htmlUrl = "https://github.com/$owner/$repoName",
+                ownerAvatarUrl = "https://avatars.githubusercontent.com/$owner",
+                communitySignal = CommunitySignal(
+                    platform = CommunitySignal.Platform.REDDIT,
+                    postTitle = entry.title.takeIf { it.isNotBlank() },
+                    postUrl = entry.permalink.ifBlank { "https://www.reddit.com/r/$subreddit/" },
+                    // Reddit's Atom feed carries no score; the UI hides the number when it is 0.
+                    score = 0,
+                    subreddit = subreddit,
+                    author = entry.author
+                )
+            )
+        }.distinctBy { it.id }
     }
 
     // ── Low-level HTTP ─────────────────────────────────────────────────────
 
-    private suspend fun requestText(url: String, forceFresh: Boolean): String? {
+    private suspend fun requestText(
+        url: String,
+        forceFresh: Boolean,
+        accept: String = "application/json, text/plain;q=0.9"
+    ): String? {
         return try {
             val response = client.get(url) {
                 headers.append(HttpHeaders.UserAgent, AppBranding.USER_AGENT)
-                headers.append(HttpHeaders.Accept, "application/json, text/plain;q=0.9")
+                headers.append(HttpHeaders.Accept, accept)
                 if (forceFresh) headers.append(HttpHeaders.CacheControl, "no-cache")
             }
             if (!response.status.isSuccess()) null else response.bodyAsText()
@@ -727,7 +717,7 @@ private fun String.extractInt(): Int {
 }
 
 /** Simple GitHub repository-URL parser shared by HN, npm, Lobsters and Reddit extracts. */
-private object HnLinkParser {
+internal object HnLinkParser {
     private val regex = Regex(
         "https?://(?:www\\.)?github\\.com/([A-Za-z0-9_\\-+.]+)/([A-Za-z0-9_.\\-]+)",
         RegexOption.IGNORE_CASE
@@ -747,57 +737,15 @@ private object HnLinkParser {
         if (owner.lowercase() in blockedOwners || name.lowercase() in blockedNames) return null
         return if (name.isNotBlank()) owner to name else null
     }
-}
 
-/** Reddit JSON top-listing parser. Maps to a flat list of posts that mention a GitHub link. */
-private object RedditJsonParser {
-    @Serializable
-    private data class Listing(val data: ListingData = ListingData())
-
-    @Serializable
-    private data class ListingData(val children: List<Child> = emptyList())
-
-    @Serializable
-    private data class Child(val data: Post = Post())
-
-    @Serializable
-    private data class Post(
-        val title: String = "",
-        val url: String = "",
-        val score: Int = 0,
-        val subreddit: String = "",
-        val selftext: String = "",
-        @SerialName("selftext_html") val selftextHtml: String? = null,
-        val permalink: String = ""
-    )
-
-    data class ParsedPost(
-        val title: String,
-        val url: String,
-        val score: Int,
-        val subreddit: String,
-        val permalink: String
-    )
-
-    private val githubLink = Regex("https?://(?:www\\.)?github\\.com/[A-Za-z0-9_\\-+.]+/[A-Za-z0-9_.\\-]+")
-
-    fun parseTopPosts(body: String): List<ParsedPost> {
-        val listing = runCatching {
-            Json { ignoreUnknownKeys = true }.decodeFromString<Listing>(body)
-        }.getOrNull() ?: return emptyList()
-        return listing.data.children.mapNotNull { child ->
-            val post = child.data
-            val resolved = HnLinkParser.parseGitHubRepo(post.url)?.let { post.url }
-                ?: post.selftext.takeIf { it.isNotBlank() }?.let { githubLink.find(it)?.value }
-                ?: post.selftextHtml?.let { githubLink.find(it)?.value }
-            if (resolved == null) return@mapNotNull null
-            ParsedPost(
-                title = post.title.ifBlank { resolved },
-                url = resolved,
-                score = post.score,
-                subreddit = post.subreddit,
-                permalink = post.permalink
-            )
-        }
+    /**
+     * Pulls the first GitHub repository link out of free text (post titles, Atom/RSS bodies).
+     * Links to GitHub's own marketing/utility pages are filtered out by [parseGitHubRepo].
+     */
+    fun parseGitHubRepoFromText(rawText: String?): Pair<String, String>? {
+        val text = rawText?.takeIf { it.isNotBlank() } ?: return null
+        return regex.findAll(text)
+            .mapNotNull { match -> parseGitHubRepo(match.value) }
+            .firstOrNull()
     }
 }

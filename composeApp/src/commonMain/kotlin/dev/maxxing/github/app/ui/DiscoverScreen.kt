@@ -718,11 +718,11 @@ private fun DiscoverItemCard(
             }
             item.communitySignal?.let { signal ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val platformLabel = feedCommunityPlatformLabel(strings, signal.platform.name)
                     Text(
-                        text = strings.feedCommunitySignal(
-                            feedCommunityPlatformLabel(strings, signal.platform.name),
-                            signal.score
-                        ),
+                        // Some sources (Reddit's Atom feed) carry no score; show just the platform then.
+                        text = if (signal.score > 0) strings.feedCommunitySignal(platformLabel, signal.score)
+                        else platformLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )

@@ -442,23 +442,23 @@ feedSourceCustomUrlInvalid	必須以 https:// 開頭
 feedSourceDescGithubEvents	你關注的帳號動態。
 feedSourceDescGithubSearch	可設定星標、語言與時間範圍的 GitHub 搜尋。
 feedSourceDescGithubTrendingApi	自託管 GitHub Trending API（需要自訂網址）。
+feedSourceDescGithubTrendingWeb	GitHub 官方 Trending 頁，顯示每日／每週／每月真實新增星標。
 feedSourceDescHnShowhn	連結到 GitHub 倉庫的 Hacker News Show HN 貼文。
 feedSourceDescKomiDiscover	每日輪換的發現推薦。
 feedSourceDescKomiTopCharts	可按分類與平台篩選的倉庫榜單。
 feedSourceDescLobsters	連結到 GitHub 倉庫的 Lobsters 內容。
 feedSourceDescNpmRegistry	對應到 GitHub 倉庫的 npm 套件搜尋。
-feedSourceDescOssInsight	按 OSS Insight 熱度排名的趨勢倉庫。
-feedSourceDescRedditTop	連結到 GitHub 倉庫的 Reddit 每週熱門貼文（需要自訂網址）。
+feedSourceDescRedditTop	連結到 GitHub 倉庫的 Reddit 每週熱門貼文（Atom 訂閱）。
 feedSourceGithubEvents	GitHub 動態
 feedSourceGithubSearch	GitHub 搜尋
 feedSourceGithubTrendingApi	GitHub Trending API
+feedSourceGithubTrendingWeb	GitHub Trending
 feedSourceHnShowhn	Hacker News Show HN
 feedSourceKomiDiscover	Komi 發現
 feedSourceKomiTopCharts	Komi 熱門榜單
 feedSourceLobsters	Lobsters
 feedSourceNotConfigured	未設定 — 請設定自訂網址
 feedSourceNpmRegistry	npm Registry
-feedSourceOssInsight	OSS Insight
 feedSourceRedditTop	Reddit 熱門
 feedSourceReset	重設
 feedSourcesIntro	為每個發現頁籤選擇資料來源。需要自訂網址的來源在填寫前為空。

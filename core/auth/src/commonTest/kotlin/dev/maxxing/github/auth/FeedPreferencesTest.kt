@@ -63,7 +63,7 @@ class FeedPreferencesTest {
         }
         val manager = SessionManager(tokenStore = store)
         manager.initialize()
-        assertEquals(FeedSourceOption.GITHUB_SEARCH.id, manager.feedPreferences.value.trending.sourceId)
+        assertEquals(FeedSourceOption.GITHUB_TRENDING_WEB.id, manager.feedPreferences.value.trending.sourceId)
 
         val updated = FeedPreferences(
             trending = FeedSourceConfig(

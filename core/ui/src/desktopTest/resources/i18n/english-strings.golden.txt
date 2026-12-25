@@ -442,23 +442,23 @@ feedSourceCustomUrlInvalid	Must start with https://
 feedSourceDescGithubEvents	Activity from accounts you follow.
 feedSourceDescGithubSearch	GitHub Search with configurable stars language and time window.
 feedSourceDescGithubTrendingApi	Self-hosted GitHub Trending API (requires a custom URL).
+feedSourceDescGithubTrendingWeb	GitHub's own Trending page with real stars gained per day/week/month.
 feedSourceDescHnShowhn	Hacker News Show HN posts linking to GitHub repositories.
 feedSourceDescKomiDiscover	Daily rotating discovery picks.
 feedSourceDescKomiTopCharts	Curated repository charts with category and platform filters.
 feedSourceDescLobsters	Lobsters stories linking to GitHub repositories.
 feedSourceDescNpmRegistry	npm package search mapped to GitHub repositories.
-feedSourceDescOssInsight	Trending repositories ranked by OSS Insight momentum.
-feedSourceDescRedditTop	Reddit weekly top posts linking to GitHub repositories (requires a custom URL).
+feedSourceDescRedditTop	Reddit weekly top posts linking to GitHub repositories (Atom feed).
 feedSourceGithubEvents	GitHub Events
 feedSourceGithubSearch	GitHub Search
 feedSourceGithubTrendingApi	GitHub Trending API
+feedSourceGithubTrendingWeb	GitHub Trending
 feedSourceHnShowhn	Hacker News Show HN
 feedSourceKomiDiscover	Komi Discover
 feedSourceKomiTopCharts	Komi Top Charts
 feedSourceLobsters	Lobsters
 feedSourceNotConfigured	Not configured — set a custom URL
 feedSourceNpmRegistry	npm Registry
-feedSourceOssInsight	OSS Insight
 feedSourceRedditTop	Reddit Top
 feedSourceReset	Reset
 feedSourcesIntro	Pick the source backing each Discover tab. Sources that need a custom URL stay empty until you provide one.

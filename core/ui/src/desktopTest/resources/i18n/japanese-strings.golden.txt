@@ -442,23 +442,23 @@ feedSourceCustomUrlInvalid	https:// で始まる必要があります
 feedSourceDescGithubEvents	フォロー中のアカウントのアクティビティ。
 feedSourceDescGithubSearch	星・言語・期間を設定できる GitHub 検索。
 feedSourceDescGithubTrendingApi	セルフホストの GitHub Trending API（カスタム URL が必要）。
+feedSourceDescGithubTrendingWeb	GitHub 公式トレンドページ（期間ごとの獲得スター付き）。
 feedSourceDescHnShowhn	GitHub リポジトリにリンクする Hacker News Show HN 投稿。
 feedSourceDescKomiDiscover	毎日更新されるディスカバリー。
 feedSourceDescKomiTopCharts	カテゴリとプラットフォームで絞れるリポジトリチャート。
 feedSourceDescLobsters	GitHub リポジトリにリンクする Lobsters 記事。
 feedSourceDescNpmRegistry	GitHub リポジトリに変換される npm パッケージ検索。
-feedSourceDescOssInsight	OSS Insight の勢いでランキングされたリポジトリ。
-feedSourceDescRedditTop	GitHub リポジトリにリンクする Reddit 週間トップ（カスタム URL が必要）。
+feedSourceDescRedditTop	GitHub リポジトリにリンクする Reddit 週間トップ（Atom フィード）。
 feedSourceGithubEvents	GitHub イベント
 feedSourceGithubSearch	GitHub 検索
 feedSourceGithubTrendingApi	GitHub トレンド API
+feedSourceGithubTrendingWeb	GitHub トレンド
 feedSourceHnShowhn	Hacker News Show HN
 feedSourceKomiDiscover	Komi ディスカバー
 feedSourceKomiTopCharts	Komi トップチャート
 feedSourceLobsters	Lobsters
 feedSourceNotConfigured	未設定 — カスタム URL を設定してください
 feedSourceNpmRegistry	npm レジストリ
-feedSourceOssInsight	OSS Insight
 feedSourceRedditTop	Reddit トップ
 feedSourceReset	リセット
 feedSourcesIntro	各探索タブのソースを選択します。カスタム URL が必要なソースは入力するまで空です。

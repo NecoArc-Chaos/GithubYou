@@ -45,8 +45,7 @@ class AppStringsCompletenessTest {
         "feedSignalNpm",
         "feedSignalReddit",
         "feedSourceHnShowhn",          // product name
-        "feedSourceLobsters",
-        "feedSourceOssInsight"
+        "feedSourceLobsters"
     )
 
     /** Keys whose Simplified or Traditional Chinese value is intentionally identical to English. */
@@ -81,7 +80,7 @@ class AppStringsCompletenessTest {
         "feedSourceHnShowhn",
         "feedSourceLobsters",
         "feedSourceNpmRegistry",
-        "feedSourceOssInsight"
+        "feedSourceGithubTrendingWeb"
     )
 
     private val allLocalizedStrings = listOf(

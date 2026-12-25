@@ -1187,7 +1187,7 @@ feedSourceGithubSearch,,GitHub Search,GitHub 検索,GitHub 搜索,GitHub 搜尋
 feedSourceGithubTrendingApi,,GitHub Trending API,GitHub トレンド API,GitHub Trending API,GitHub Trending API
 feedSourceKomiTopCharts,,Komi Top Charts,Komi トップチャート,Komi 热门榜单,Komi 熱門榜單
 feedSourceKomiDiscover,,Komi Discover,Komi ディスカバー,Komi 发现,Komi 發現
-feedSourceOssInsight,,OSS Insight,OSS Insight,OSS Insight,OSS Insight
+feedSourceGithubTrendingWeb,,GitHub Trending,GitHub トレンド,GitHub Trending,GitHub Trending
 feedSourceHnShowhn,,Hacker News Show HN,Hacker News Show HN,Hacker News Show HN,Hacker News Show HN
 feedSourceNpmRegistry,,npm Registry,npm レジストリ,npm Registry,npm Registry
 feedSourceLobsters,,Lobsters,Lobsters,Lobsters,Lobsters
@@ -1197,11 +1197,11 @@ feedSourceDescGithubSearch,,GitHub Search with configurable stars language and t
 feedSourceDescGithubTrendingApi,,Self-hosted GitHub Trending API (requires a custom URL).,セルフホストの GitHub Trending API（カスタム URL が必要）。,自托管 GitHub Trending API（需要自定义地址）。,自託管 GitHub Trending API（需要自訂網址）。
 feedSourceDescKomiTopCharts,,Curated repository charts with category and platform filters.,カテゴリとプラットフォームで絞れるリポジトリチャート。,可按分类与平台筛选的仓库榜单。,可按分類與平台篩選的倉庫榜單。
 feedSourceDescKomiDiscover,,Daily rotating discovery picks.,毎日更新されるディスカバリー。,每日轮换的发现推荐。,每日輪換的發現推薦。
-feedSourceDescOssInsight,,Trending repositories ranked by OSS Insight momentum.,OSS Insight の勢いでランキングされたリポジトリ。,按 OSS Insight 热度排名的趋势仓库。,按 OSS Insight 熱度排名的趨勢倉庫。
+feedSourceDescGithubTrendingWeb,,GitHub's own Trending page with real stars gained per day/week/month.,GitHub 公式トレンドページ（期間ごとの獲得スター付き）。,GitHub 官方 Trending 页，显示每日/每周/每月真实新增星标。,GitHub 官方 Trending 頁，顯示每日／每週／每月真實新增星標。
 feedSourceDescHnShowhn,,Hacker News Show HN posts linking to GitHub repositories.,GitHub リポジトリにリンクする Hacker News Show HN 投稿。,链接到 GitHub 仓库的 Hacker News Show HN 帖子。,連結到 GitHub 倉庫的 Hacker News Show HN 貼文。
 feedSourceDescNpmRegistry,,npm package search mapped to GitHub repositories.,GitHub リポジトリに変換される npm パッケージ検索。,映射到 GitHub 仓库的 npm 包搜索。,對應到 GitHub 倉庫的 npm 套件搜尋。
 feedSourceDescLobsters,,Lobsters stories linking to GitHub repositories.,GitHub リポジトリにリンクする Lobsters 記事。,链接到 GitHub 仓库的 Lobsters 内容。,連結到 GitHub 倉庫的 Lobsters 內容。
-feedSourceDescRedditTop,,Reddit weekly top posts linking to GitHub repositories (requires a custom URL).,GitHub リポジトリにリンクする Reddit 週間トップ（カスタム URL が必要）。,链接到 GitHub 仓库的 Reddit 每周热门帖子（需要自定义地址）。,連結到 GitHub 倉庫的 Reddit 每週熱門貼文（需要自訂網址）。
+feedSourceDescRedditTop,,Reddit weekly top posts linking to GitHub repositories (Atom feed).,GitHub リポジトリにリンクする Reddit 週間トップ（Atom フィード）。,链接到 GitHub 仓库的 Reddit 每周热门帖子（Atom 订阅）。,連結到 GitHub 倉庫的 Reddit 每週熱門貼文（Atom 訂閱）。
 feedSourceDescGithubEvents,,Activity from accounts you follow.,フォロー中のアカウントのアクティビティ。,你关注的账号动态。,你關注的帳號動態。
 feedSourceChange,,Change,変更,更换,更換
 feedSourceNotConfigured,,Not configured — set a custom URL,未設定 — カスタム URL を設定してください,未配置 — 请设置自定义地址,未設定 — 請設定自訂網址

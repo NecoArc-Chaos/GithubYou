@@ -91,13 +91,15 @@ class FeedSourceServiceTest {
             httpClient = client(engine)
         )
         val insecure = FeedSourceConfig(
-            sourceId = FeedSourceOption.REDDIT_TOP.id,
+            sourceId = FeedSourceOption.GITHUB_TRENDING_API.id,
             customBaseUrl = "http://insecure.example/"
         )
-        assertFalse(service.isConfigured(FeedSourceOption.REDDIT_TOP, insecure.customBaseUrl))
-        assertEquals("", service.baseUrlFor(FeedSourceOption.REDDIT_TOP, insecure.customBaseUrl))
+        assertFalse(service.isConfigured(FeedSourceOption.GITHUB_TRENDING_API, insecure.customBaseUrl))
+        assertEquals("", service.baseUrlFor(FeedSourceOption.GITHUB_TRENDING_API, insecure.customBaseUrl))
         assertTrue(service.loadFeatured(insecure).getOrThrow().isEmpty())
         assertEquals(0, calls)
+        // A source with a built-in endpoint must reject a plaintext override rather than send to it.
+        assertEquals("", service.baseUrlFor(FeedSourceOption.REDDIT_TOP, "http://insecure.example/"))
 
         val configured = FeedSourceConfig(
             sourceId = FeedSourceOption.GITHUB_TRENDING_API.id,
@@ -165,16 +167,33 @@ class FeedSourceServiceTest {
     }
 
     @Test
-    fun ossInsightParsesSqlRowsAndMapsScoreToStarDelta() = runTest {
-        val engine = MockEngine {
-            jsonResponse(
-                """
-                {"type":"sql_endpoint","data":{"rows":[
-                  {"repo_name":"oss/repo","primary_language":"Go","description":"fast","stars":"500",
-                   "forks":"20","total_score":"77"}
-                ]}}
-                """.trimIndent()
-            )
+    fun githubTrendingWebParsesOfficialTrendingHtml() = runTest {
+        var capturedUrl = ""
+        val html = """
+            <div>
+            <article class="Box-row">
+              <div class="float-right d-flex"><a href="/login?return_to=%2Focto%2Fapp">Star</a></div>
+              <h2 class="h3 lh-condensed">
+                <a href="/octo/app">octo / app</a>
+              </h2>
+              <p class="col-9 color-fg-muted my-1 tmp-pr-4">
+                Fast &amp; small tool
+              </p>
+              <div class="f6 color-fg-muted mt-2">
+                <span class="d-inline-block"><span itemprop="programmingLanguage">Kotlin</span></span>
+                <a href="/octo/app/stargazers"><svg></svg> 12,345</a>
+                <a href="/octo/app/forks"><svg></svg> 678</a>
+                <span class="d-inline-block float-sm-right"><svg></svg> 1,251 stars this week</span>
+              </div>
+            </article>
+            <article class="Box-row">
+              <h2><a href="/about">not a repository</a></h2>
+            </article>
+            </div>
+        """.trimIndent()
+        val engine = MockEngine { request ->
+            capturedUrl = request.url.toString()
+            respond(html, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/html"))
         }
         val service = FeedSourceService(
             githubSearch = { _, _, _ -> Result.success(emptyList()) },
@@ -182,18 +201,22 @@ class FeedSourceServiceTest {
         )
         val items = service.loadFeatured(
             FeedSourceConfig(
-                sourceId = FeedSourceOption.OSS_INSIGHT.id,
-                customBaseUrl = "https://oss.example/v1/",
-                trendingLanguage = "Go",
-                trendingRange = "Monthly"
+                sourceId = FeedSourceOption.GITHUB_TRENDING_WEB.id,
+                trendingLanguage = "Kotlin",
+                trendingRange = "Weekly"
             ),
             forceFresh = true
         ).getOrThrow()
         assertEquals(1, items.size)
-        assertEquals("oss/repo", items[0].fullName)
-        assertEquals(500, items[0].stars)
-        assertEquals(StarDelta(77, "month"), items[0].starDelta)
-        assertEquals(FeedSourceOption.OSS_INSIGHT, items[0].source)
+        val item = items[0]
+        assertEquals("octo/app", item.fullName)
+        assertEquals("Fast & small tool", item.description)
+        assertEquals("Kotlin", item.language)
+        assertEquals(12345, item.stars)
+        assertEquals(678, item.forks)
+        assertEquals(StarDelta(1251, "week"), item.starDelta)
+        assertEquals(FeedSourceOption.GITHUB_TRENDING_WEB, item.source)
+        assertTrue(capturedUrl.contains("/trending/kotlin?since=weekly"))
     }
 
     @Test
@@ -279,11 +302,26 @@ class FeedSourceServiceTest {
                      {"title":"not repo","url":"https://example.com/x","score":99}]
                     """.trimIndent()
                 )
-                path.endsWith("/r/programming/top.json") -> jsonResponse(
+                path.endsWith("/r/programming/top/.rss") -> respond(
                     """
-                    {"data":{"children":[{"data":{"title":"Reddit post","url":"https://github.com/red/repo",
-                      "score":77,"subreddit":"programming","permalink":"/r/programming/comments/1"}}]}}
-                    """.trimIndent()
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <feed xmlns="http://www.w3.org/2005/Atom">
+                      <entry>
+                        <author><name>/u/alice</name></author>
+                        <content type="html">&lt;a href="https://github.com/red/repo"&gt;repo&lt;/a&gt;</content>
+                        <id>t3_1</id>
+                        <link href="https://www.reddit.com/r/programming/comments/1/red_repo/" />
+                        <title>Reddit post</title>
+                      </entry>
+                      <entry>
+                        <content type="html">&lt;a href="https://example.com/x"&gt;x&lt;/a&gt;</content>
+                        <link href="https://www.reddit.com/r/programming/comments/2/x/" />
+                        <title>not a repo</title>
+                      </entry>
+                    </feed>
+                    """.trimIndent(),
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.ContentType, "application/atom+xml")
                 )
                 else -> jsonResponse("""{"data":{"children":[]}}""")
             }
@@ -316,8 +354,11 @@ class FeedSourceServiceTest {
         assertEquals(1, reddit.size)
         assertEquals("red/repo", reddit[0].fullName)
         assertEquals(CommunitySignal.Platform.REDDIT, reddit[0].communitySignal?.platform)
-        assertEquals(77, reddit[0].communitySignal?.score)
+        assertEquals(0, reddit[0].communitySignal?.score)
         assertEquals("programming", reddit[0].communitySignal?.subreddit)
+        assertEquals("Reddit post", reddit[0].communitySignal?.postTitle)
+        assertEquals("https://www.reddit.com/r/programming/comments/1/red_repo/", reddit[0].communitySignal?.postUrl)
+        assertEquals("alice", reddit[0].communitySignal?.author)
     }
 
     @Test
